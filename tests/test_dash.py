@@ -537,6 +537,23 @@ esac
 """
 
 
+def test_link_does_not_offer_this_machines_own_name_to_ssh(cfg, monkeypatch, capsys):
+    """Another computer cannot resolve the name this machine calls itself."""
+    from claude_dash import __main__ as cli
+    monkeypatch.setattr(cli.phones, "address", lambda _cfg: None)
+    cli.link(cfg)
+    out = capsys.readouterr().out
+    assert f"ssh -L {cfg['port']}:127.0.0.1:{cfg['port']} USER@HOST" in out
+    assert cfg["host_name"] not in out
+
+
+def test_link_names_the_tailscale_address_when_it_is_shared(cfg, monkeypatch, capsys):
+    from claude_dash import __main__ as cli
+    monkeypatch.setattr(cli.phones, "address", lambda _cfg: "https://vm.tail1.ts.net")
+    cli.link(cfg)
+    assert "https://vm.tail1.ts.net" in capsys.readouterr().out
+
+
 def test_connect_keeps_this_machine_working_when_the_hooks_fail(cfg, monkeypatch):
     """A failed hook write must not leave the machine with no dashboard at all."""
     from claude_dash import __main__ as cli
