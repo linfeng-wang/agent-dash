@@ -531,24 +531,42 @@ async def test_a_new_key(dash, cfg):
 TAILSCALE = """#!/bin/sh
 echo "$*" >> "{log}"
 case "$*" in
-  "status --json") echo '{{"BackendState": "{state}", "Self": {{"DNSName": "vm.tail1.ts.net."}}}}';;
+  "status --json") echo '{{"BackendState": "{state}", "CertDomains": {certs}, "Self": {{"DNSName": "vm.tail1.ts.net."}}}}';;
   "serve status --json") echo '{shared}';;
 esac
 """
 
 
-@pytest.mark.parametrize("state, shared, says, shares", [
-    ("Running", "{}", "https://vm.tail1.ts.net", True),
-    ("Running", "http://127.0.0.1:4000", "https://vm.tail1.ts.net", False),  # already shared
-    ("Running", "http://127.0.0.1:9999", "already shares something else", False),
-    ("NeedsLogin", "{}", "set up Tailscale first", False),
+def test_connect_keeps_this_machine_working_when_the_hooks_fail(cfg, monkeypatch):
+    """A failed hook write must not leave the machine with no dashboard at all."""
+    from claude_dash import __main__ as cli
+    removed = []
+    monkeypatch.setattr(cli, "answers", lambda *a: True)
+    monkeypatch.setattr(cli.service, "uninstall", lambda: removed.append("service"))
+    monkeypatch.setattr(cli.hooks, "install", lambda *a: (_ for _ in ()).throw(OSError("read-only")))
+    with pytest.raises(OSError):
+        cli.connect(type("Args", (), {"url": "https://vm.tail1.ts.net/", "report_key": "key"}))
+    assert removed == []
+
+
+HAS_CERT = '["vm.tail1.ts.net"]'   # what Tailscale reports once HTTPS is enabled
+NO_CERT = "null"                   # what it reports while the feature is off
+
+
+@pytest.mark.parametrize("state, shared, says, shares, certs", [
+    ("Running", "{}", "https://vm.tail1.ts.net", True, HAS_CERT),
+    ("Running", "http://127.0.0.1:4000", "https://vm.tail1.ts.net", False, HAS_CERT),  # already shared
+    ("Running", "http://127.0.0.1:9999", "already shares something else", False, HAS_CERT),
+    ("NeedsLogin", "{}", "set up Tailscale first", False, NO_CERT),
+    # The network has no certificate yet, so a phone cannot open an https address.
+    ("Running", "{}", "Enable HTTPS", False, NO_CERT),
 ])
-def test_the_phone_command(cfg, tmp_path, monkeypatch, capsys, state, shared, says, shares):
+def test_the_phone_command(cfg, tmp_path, monkeypatch, capsys, state, shared, says, shares, certs):
     if shared != "{}":
         shared = json.dumps({"Web": {"vm.tail1.ts.net:443": {"Handlers": {"/": {"Proxy": shared}}}}})
     fake, log = tmp_path / "bin/tailscale", tmp_path / "log"
     fake.parent.mkdir()
-    fake.write_text(TAILSCALE.format(log=log, state=state, shared=shared))
+    fake.write_text(TAILSCALE.format(log=log, state=state, shared=shared, certs=certs))
     fake.chmod(0o755)
     monkeypatch.setenv("PATH", f"{fake.parent}:{os.environ['PATH']}")
     monkeypatch.setattr(phones, "_ask", lambda *a: {"code": "ABCDEFGH"})

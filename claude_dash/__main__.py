@@ -20,9 +20,17 @@ def answers(url: str, report_token: str) -> bool:
 
 
 def link(cfg: dict) -> None:
-    print(f"\nOpen the dashboard:  http://localhost:{cfg['port']}/#key={cfg['token']}")
+    port = cfg["port"]
+    print(f"\nOpen the dashboard:  http://localhost:{port}/#key={cfg['token']}")
     print(f"Access key (for your phone):  {cfg['token']}")
     print("Keep the key private: it lets someone run Claude on this machine.")
+    # The server listens on 127.0.0.1 only, so that address fails everywhere else,
+    # and it fails in the browser with nothing in ./dash logs. Say so here.
+    print(f"\nThat address only works on this machine, because the dashboard listens on 127.0.0.1:{port}.")
+    print("  On a phone:          ./dash phone")
+    print(f"  On another computer: ssh -L {port}:127.0.0.1:{port} {cfg['host_name']}")
+    print(f"                       then open http://localhost:{port} there.")
+    print("                       In VS Code over SSH, forward the port in the Ports panel instead.")
 
 
 def install(args) -> None:
@@ -61,8 +69,11 @@ def connect(args) -> None:
         sys.exit("The address should look like https://my-vm.example.ts.net")
     if not answers(url, args.report_key):
         sys.exit(f"Could not reach a dashboard at {url} with that report key")
+    # Point the hooks at the other dashboard first. If that fails, this machine keeps
+    # the service it already had, instead of losing both.
+    backup = hooks.install(url, args.report_key, config.load()["host_name"])
     service.uninstall()
-    added(hooks.install(url, args.report_key, config.load()["host_name"]))
+    added(backup)
 
 
 def uninstall(_args) -> None:

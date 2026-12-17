@@ -111,11 +111,26 @@ def _machine() -> str | None:
     return ((status.get("Self") or {}).get("DNSName") or "").rstrip(".") or None
 
 
+def _https_off() -> bool:
+    """True when this network cannot give the machine an https name yet.
+
+    A phone needs https, and Tailscale issues the certificate only after someone
+    turns HTTPS Certificates on for the whole network. Until then `tailscale serve`
+    refuses, so check it here and name the switch instead of printing its error.
+    """
+    status = _json("status")
+    if status.get("BackendState") != "Running":
+        return False                       # _machine() reports that case
+    return not status.get("CertDomains")   # null or empty means the feature is off
+
+
 def _share(cfg: dict) -> str | None:
     """Give the dashboard a private https address that only your Tailscale network can open."""
     name = _machine()
     if not name:
         return None
+    if _https_off():
+        sys.exit(NEEDS_HTTPS.format(name=name))
     ours = f"http://127.0.0.1:{cfg['port']}"
     shared = _shared(name)
     if shared and shared != ours:
@@ -132,6 +147,19 @@ def _share(cfg: dict) -> str | None:
                      "Do what it says, then run ./dash phone again.")
     return f"https://{name}"
 
+
+NEEDS_HTTPS = """Your network cannot give this machine an https name yet, so a phone cannot open the
+dashboard. Nothing was changed.
+
+Turn the feature on once, for the whole network:
+
+1. Open https://login.tailscale.com/admin/dns
+2. Under HTTPS Certificates, select Enable HTTPS.
+3. Run ./dash phone again.
+
+The address will then be https://{name} and only your own devices can open it.
+A phone cannot reach http://{name}:PORT instead, because the dashboard listens on
+127.0.0.1 and Tailscale has to forward to it."""
 
 HOW = """Your phone needs a private way to reach this machine, so set up Tailscale first. Nothing was changed.
 
