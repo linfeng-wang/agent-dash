@@ -28,9 +28,16 @@ def link(cfg: dict) -> None:
     # and it fails in the browser with nothing in ./dash logs. Say so here.
     print(f"\nThat address only works on this machine, because the dashboard listens on 127.0.0.1:{port}.")
     print("  On a phone:          ./dash phone")
-    print(f"  On another computer: ssh -L {port}:127.0.0.1:{port} {cfg['host_name']}")
-    print(f"                       then open http://localhost:{port} there.")
-    print("                       In VS Code over SSH, forward the port in the Ports panel instead.")
+    shared = phones.address(cfg)
+    if shared:
+        print(f"  On your own devices: {shared}")
+        print("                       Install Tailscale there and sign in to the same account.")
+    print(f"  Over ssh:            ssh -L {port}:127.0.0.1:{port} USER@HOST")
+    # This machine's own name is usually not what another computer calls it, so do not print it.
+    print("                       Use the host you already reach this machine by, and not the name")
+    print(f"                       it calls itself. Then open http://localhost:{port} there.")
+    print("                       In VS Code over SSH, forward the port in the Ports panel instead,")
+    print("                       and open the local port that it shows you, which may not be this one.")
 
 
 def install(args) -> None:

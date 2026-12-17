@@ -111,6 +111,14 @@ def _machine() -> str | None:
     return ((status.get("Self") or {}).get("DNSName") or "").rstrip(".") or None
 
 
+def address(cfg: dict) -> str | None:
+    """The https address, when Tailscale already shares this dashboard. None if it does not."""
+    name = _machine()
+    if not name:
+        return None
+    return f"https://{name}" if _shared(name) == f"http://127.0.0.1:{cfg['port']}" else None
+
+
 def _https_off() -> bool:
     """True when this network cannot give the machine an https name yet.
 
