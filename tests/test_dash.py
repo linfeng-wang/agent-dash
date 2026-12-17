@@ -305,6 +305,19 @@ async def test_a_run_opens_on_a_page_you_can_see(dash):
     assert await r.json() == {"shown": False}
 
 
+async def test_naming_the_machine(dash):
+    async def name(new):
+        r = await dash.client.post("/api/name", json={"name": new}, headers=dash.owner)
+        assert r.status == 200
+        page = await dash.client.get("/api/stream", headers=dash.owner)
+        line = await page.content.readline()
+        page.close()
+        return json.loads(line[6:])["name"]
+    assert await name("  My   Mac ") == "My Mac"
+    assert config.load()["label"] == "My Mac"
+    assert await name("") == dash.cfg["host_name"]
+
+
 async def test_hiding_a_run(dash):
     run = await send(dash, "UserPromptSubmit", prompt="go")
     r = await dash.client.post(f"/api/runs/{SID}/hide", json={"hidden": True}, headers=dash.owner)

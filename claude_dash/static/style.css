@@ -43,6 +43,9 @@ label { display: block; margin: 14px 0 5px; }
 #side { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--line); }
 #side header { display: flex; gap: 14px; align-items: baseline;
   padding: max(26px, env(safe-area-inset-top)) 28px 14px; }
+#machine, .machine { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#machine { min-width: 0; margin-left: -4px; color: var(--dim); }
+#side h1, header nav { flex: none; }
 header nav { display: flex; gap: 20px; margin-left: auto; }
 #offline { color: var(--need-text); font-size: 14px; }
 #options { position: relative; }
@@ -53,6 +56,7 @@ header nav { display: flex; gap: 20px; margin-left: auto; }
 .menu label, .menu button { display: flex; align-items: center; gap: 9px; width: 100%; margin: 0; padding: 8px 0;
   color: var(--ink); font-size: 15px; text-align: left; }
 .menu select { margin-left: auto; }
+.menu input:not([type]) { flex: 1; min-width: 0; padding: 4px 8px; font-size: 15px; }
 #list { flex: 1; overflow-y: auto; padding-bottom: 28px; }
 #list > details > summary { display: flex; gap: 8px; padding: 14px 28px 6px; list-style: none; color: var(--dim); font-size: 14px; }
 #list > details > summary::-webkit-details-marker { display: none; }
@@ -190,6 +194,13 @@ dialog .bar { justify-content: flex-end; margin-top: 18px; }
   max-width: calc(100vw - 32px); padding: 10px 16px; border-radius: 10px; background: var(--ink); color: var(--bg); }
 
 /* The pop-out */
+/* In the Mac window, macOS blurs what is behind it and this only tints it. */
+.see-through { --soft: #0000000f; --track: #0000001f; --dim: #555b63; --glass: #ffffff99; }
+.see-through body { background: var(--glass); }
+.see-through .mini { background: none; }
+@media (prefers-color-scheme: dark) {
+  .see-through { --soft: #ffffff14; --track: #ffffff29; --dim: #b0b7be; --glass: #17191c8c; }
+}
 .ruler { position: absolute; visibility: hidden; }
 .mini { max-height: 100vh; padding: 5px 0 8px; overflow-y: auto; background: var(--bg); font-size: 14px; line-height: 1.45;
   scrollbar-width: none; user-select: none; -webkit-user-select: none; cursor: default; }
@@ -197,7 +208,8 @@ dialog .bar { justify-content: flex-end; margin-top: 18px; }
 #mini .expanded { width: 296px; }
 #mini .small { width: 196px; }
 .grip { display: flex; gap: 12px; padding: 5px 16px 4px; color: var(--dim); font-size: 13px; }
-.grip button { min-height: 0; padding: 0; background: none; color: inherit; font-size: 13px; font-weight: 400; }
+.machine { font-weight: 600; }
+.grip button { flex: none; min-height: 0; padding: 0; background: none; color: inherit; font-size: 13px; font-weight: 400; }
 .grip button:hover { opacity: 1; color: var(--ink); }
 .grip .close { visibility: hidden; }
 .mini:hover .close, .pointed .close { visibility: visible; }

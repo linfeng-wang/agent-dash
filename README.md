@@ -89,6 +89,7 @@ laptop runs from the dashboard, but follow-up replies must be typed on the lapto
 - **Finished or waiting:** when Claude stops, the dashboard reads the end of its last message. If it
   asks you something, the run goes under "Needs you" with the question; otherwise it is "Finished".
   This can misjudge, so "Mark as done" clears a question that needs no answer.
+- **Name:** each dashboard shows its machine's name, so two are easy to tell apart. Change it in Options.
 - **Grouping:** choose status or machine in Options. Click a heading to fold it.
 - **Hiding and removing:** Hide moves a run into a folded "Hidden" section; it still sends alerts
   unless you mute it. Remove takes a stopped run off the list until you next send it a prompt.

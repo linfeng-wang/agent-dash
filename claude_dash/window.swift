@@ -31,6 +31,17 @@ final class Grip: NSView {
     override func mouseDown(with event: NSEvent) { window?.performDrag(with: event) }
 }
 
+func rounded(_ radius: Double) -> NSImage {
+    let side = radius * 2 + 1
+    let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { area in
+        NSBezierPath(roundedRect: area, xRadius: radius, yRadius: radius).fill()
+        return true
+    }
+    image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+    image.resizingMode = .stretch
+    return image
+}
+
 // Tells the page where the mouse is: macOS gives no hover to a window that isn't active.
 final class Content: NSView {
     var moved: (NSPoint?) -> Void = { _ in }
@@ -72,11 +83,19 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptM
         page.navigationDelegate = self
         page.autoresizingMask = [.width, .height]
         page.setValue(false, forKey: "drawsBackground")
+        // Blurs what is behind the window. It turns solid by itself if you have
+        // "Reduce transparency" on in System Settings.
+        let glass = NSVisualEffectView(frame: content.bounds)
+        glass.material = .popover
+        glass.blendingMode = .behindWindow
+        glass.state = .active
+        glass.autoresizingMask = [.width, .height]
+        glass.maskImage = rounded(16)
+        content.addSubview(glass)
         content.addSubview(page)
         content.addSubview(grip)
         content.wantsLayer = true
         content.layer?.cornerRadius = 16
-        content.layer?.cornerCurve = .continuous
         content.layer?.masksToBounds = true
         content.moved = { [unowned self] at in
             let where_ = at.map { "{x: \($0.x), y: \($0.y)}" } ?? "null"
@@ -267,8 +286,8 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptM
     func say(_ text: String) {
         page.loadHTMLString("""
             <meta name="color-scheme" content="light dark"><style>
-            body{margin:0;padding:30px 16px 14px;font:13px/1.45 -apple-system;background:#fff;color:#686e76}
-            @media(prefers-color-scheme:dark){body{background:#17191c;color:#989fa7}}</style>\(text)
+            body{margin:0;padding:30px 16px 14px;font:13px/1.45 -apple-system;color:#555b63}
+            @media(prefers-color-scheme:dark){body{color:#b0b7be}}</style>\(text)
             """, baseURL: nil)
         place(width: 296, height: 86)
     }

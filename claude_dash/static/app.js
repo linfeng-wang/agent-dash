@@ -1,9 +1,10 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
-let state = { here: "", runs: [], muted: [] };
+let state = { here: "", name: "", runs: [], muted: [] };
 let selected = null;   // id of the run shown in the side panel
 let floating = null;   // the browser's own pop-out, where the Mac window isn't installed
 const isWindow = location.pathname === "/window";   // this page is inside the Mac window
+if (isWindow) document.documentElement.classList.add("see-through");
 const isPhone = /iPhone|iPad|Android/.test(navigator.userAgent);
 let stream = null;
 
@@ -81,6 +82,9 @@ function hint(run, mini) {
   if (run.host !== state.here && !mini) parts.push(run.host);   // the pop-out has machine headings
   return parts.join(" · ");
 }
+
+// This machine goes by the name you gave it in Options.
+const machine = (host) => (host === state.here ? state.name || host : host) || "Unknown machine";
 
 const isActive = (run) => ["running", "needs_you"].includes(run.status);
 const canDecide = (run) => run.request && run.request.id && !run.request.questions;
@@ -231,7 +235,7 @@ function groups(runs) {
   }
   const hosts = [...new Set(runs.map((r) => r.host))].sort((a, b) =>
     (b === state.here) - (a === state.here) || a.localeCompare(b));
-  return hosts.map((host) => [host || "Unknown machine",
+  return hosts.map((host) => [machine(host),
     runs.filter((r) => r.host === host).sort((a, b) => order(a) - order(b))]);
 }
 
@@ -296,11 +300,11 @@ function miniPage(open) {
   const draw = (run) => (small ? smallRow(run, open) : row(run, open, true));
   const hosts = [...new Set(current.map((r) => r.host))].sort((a, b) => (b === state.here) - (a === state.here));
   const list = hosts.length > 1
-    ? hosts.flatMap((host) => [el("h3", {}, host), ...current.filter((r) => r.host === host).map(draw)])
+    ? hosts.flatMap((host) => [...(host === state.here ? [] : [el("h3", {}, machine(host))]), ...current.filter((r) => r.host === host).map(draw)])
     : current.map(draw);
   const hidden = state.runs.filter((r) => r.hidden && STATUS[0][1](r)).length;
   return el("div", { className: `mini ${view}` },
-    el("div", { className: "grip" }, small ? null : el("span", {}, "Claude Dash"), el("span", { className: "grow" }),
+    el("div", { className: "grip" }, el("span", { className: "grow machine" }, machine(state.here)),
       isWindow ? el("button", { className: "close", onclick: () => tellMac({ close: true }) }, "Close") : null,
       el("button", { onclick: () => setView(small ? "expanded" : "small") }, small ? "Expand" : "Shrink")),
     offline ? el("p", { className: "note" }, "Reconnecting…") : null,
@@ -441,11 +445,12 @@ function draw() {
   if (isWindow) return drawWindow();
   $("list").replaceChildren(...rows(), ...mutedSessions());
   drawPanel();
-  $("here").textContent = state.here;
+  $("here").textContent = $("machine").textContent = machine(state.here);
+  if (document.activeElement !== $("rename")) $("rename").value = machine(state.here);
   $("folders").replaceChildren(...[...new Set(state.runs.filter((r) => r.host === state.here).map((r) => r.cwd))]
     .map((value) => el("option", { value })));
   const waiting = state.runs.filter(STATUS[0][1]).length;
-  document.title = waiting ? `(${waiting}) Claude Dash` : "Claude Dash";
+  document.title = `${waiting ? `(${waiting}) ` : ""}${machine(state.here)} · Claude Dash`;
   if (floating) {
     floating.document.title = document.title;
     floating.document.body.replaceChildren(miniPage((id) => { select(id); window.focus(); }));
@@ -655,6 +660,8 @@ $("back").onclick = () => select(null);
 $("stop").onclick = () => api(`/api/runs/${selected}/stop`, {});
 $("group").value = prefs.get("group", "status");
 $("group").onchange = () => { prefs.set("group", $("group").value); draw(); };
+$("rename").onchange = () => api("/api/name", { name: $("rename").value });
+$("rename").onkeydown = (e) => { if (e.key === "Enter") $("rename").blur(); };
 $("auto").checked = prefs.get("autopop", true);
 $("auto").onchange = () => prefs.set("autopop", $("auto").checked);
 // The menu closes when you click elsewhere or press Escape.

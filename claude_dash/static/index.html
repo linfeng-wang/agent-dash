@@ -29,12 +29,14 @@
   <section id="side">
   <header>
     <h1>Claude Dash</h1>
+    <span id="machine"></span>
     <span id="offline" role="status" hidden>Reconnecting…</span>
     <nav>
       <button id="new" class="quiet">New run</button>
       <details id="options">
         <summary class="quiet">Options</summary>
         <div class="menu">
+          <label>Name <input id="rename" maxlength="40" title="What to call this machine. Leave empty for the computer's own name."></label>
           <label>Group by
             <select id="group">
               <option value="status">Status</option>

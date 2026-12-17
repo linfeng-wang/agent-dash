@@ -185,7 +185,8 @@ class Dashboard:
                 try:
                     await asyncio.wait_for(page.wait(), 20)
                     page.clear()
-                    data = {"here": self.cfg["host_name"], "runs": self.runs.view(),
+                    data = {"here": self.cfg["host_name"],
+                            "name": self.cfg.get("label") or self.cfg["host_name"], "runs": self.runs.view(),
                             "muted": sorted(self.runs.muted),
                             "window": bool(self.windows), "wanted": self.wanted}
                     await response.write(f"data: {json.dumps(data)}\n\n".encode())
@@ -278,6 +279,13 @@ class Dashboard:
         self.changed()
         return web.json_response({"ok": True})
 
+    async def rename(self, request):
+        """What this dashboard calls its own machine. Empty goes back to the computer's name."""
+        self.cfg["label"] = " ".join((await request.json())["name"].split())[:40]
+        config.save(self.cfg)
+        self.changed()
+        return web.json_response({"ok": True})
+
     async def stop(self, request):
         await self.runner.stop(self._run(request))
         return web.json_response({"ok": True})
@@ -340,6 +348,7 @@ class Dashboard:
             web.post("/api/event", self.event),
             web.post("/api/ask", self.ask),
             web.post("/api/mute", self.mute),
+            web.post("/api/name", self.rename),
             web.get("/api/stream", self.stream),
             web.post("/api/runs", self.start),
             web.post("/api/runs/{id}/reply", self.reply),
