@@ -27,8 +27,11 @@ def message(run: dict, kind: str) -> dict:
             "run": run["id"]}
 
 
-def _send(cfg: dict, subscription: dict, body: dict) -> bool:
-    """Send one alert. Returns False if the device has unsubscribed."""
+GONE = "This device is no longer signed up for alerts"
+
+
+def send(cfg: dict, subscription: dict, body: dict) -> str:
+    """Send one alert. Returns "" if it was accepted, or else what went wrong."""
     try:
         webpush(subscription, json.dumps(body), vapid_private_key=cfg["push_private_key"],
                 vapid_claims={"sub": cfg["push_contact"]}, ttl=3600, timeout=10,
@@ -36,14 +39,15 @@ def _send(cfg: dict, subscription: dict, body: dict) -> bool:
     except WebPushException as error:
         status = error.response.status_code if error.response is not None else None
         log.warning("alert not delivered (%s): %s", status, error)
-        return status not in (404, 410)
+        return GONE if status in (404, 410) else f"The alert service refused it ({status or 'no answer'})"
     except Exception as error:
         log.warning("alert not delivered: %s", error)
-    return True
+        return "This machine could not reach the alert service"
+    return ""
 
 
 async def send_all(cfg: dict, subscriptions: list[dict], body: dict) -> list[dict]:
     """Alert every device. Returns the subscriptions that are still valid."""
-    kept = await asyncio.gather(
-        *(asyncio.to_thread(_send, cfg, s, body) for s in subscriptions))
-    return [s for s, ok in zip(subscriptions, kept) if ok]
+    problems = await asyncio.gather(
+        *(asyncio.to_thread(send, cfg, s, body) for s in subscriptions))
+    return [s for s, problem in zip(subscriptions, problems) if problem != GONE]

@@ -23,6 +23,9 @@ link it prints. Restart any Claude runs that were already open so they are inclu
 | `./dash logs` | Show recent log messages |
 | `./dash install` | Run again after updating or moving this folder |
 | `./dash install --port 4100` | Use another port |
+| `./dash phone` | Sign in on your phone |
+| `./dash phone --off` | Sign out every phone and stop sharing |
+| `./dash new-key` | Replace the access key and sign out every device |
 | `./dash window` | Choose which dashboard the Mac pop-out shows, such as one on a VM |
 | `./dash uninstall` | Remove the background service and hooks |
 
@@ -46,24 +49,37 @@ ssh -N -L 4001:localhost:4000 your-vm
 Then open the link that `./dash link` prints on the VM, with `4000` changed to `4001`. (4001 avoids
 a clash if the laptop has its own dashboard.)
 
-**From your phone**, with [Tailscale](https://tailscale.com) on the VM and the phone:
-
-```bash
-tailscale serve --bg 4000
-```
-
-This prints a private `https://…ts.net` address that only your devices can open. Do not use
-`tailscale funnel` or open the port in Azure: either would put it on the public internet.
-
 On Azure, also check that **Auto-shutdown** is off for the VM, or your runs will stop with it.
+
+## On your phone
+
+Your phone reaches the dashboard through [Tailscale](https://tailscale.com), a private network
+between your own devices. It works the same for a Mac or a VM, though a Mac must be awake.
+
+1. Install Tailscale on the machine running the dashboard and on your phone. Sign in to the same account on both.
+2. On the machine, run `./dash phone`. If Tailscale asks you to turn on HTTPS, follow its link, then run it again.
+3. Scan the code it shows with your phone's camera. The dashboard opens, signed in.
+
+The code works for 10 minutes and up to 3 sign-ins. After that the phone stays signed in for a year.
+
+Turning on HTTPS puts the machine's name in a public list of certificates, so don't use a private name.
+The dashboard itself stays private. Do not use `tailscale funnel` or open the port in Azure: either
+would put it on the public internet.
 
 ### iPhone alerts
 
-Needs iOS 16.4 or later and the `https` address above.
+Needs iOS 16.4 or later.
 
-1. Open the address in Safari, then Share > **Add to Home Screen**.
-2. Open Claude Dash from the home screen and paste the access key.
+1. In Safari, with the dashboard open: Share > **Add to Home Screen**.
+2. Open Claude Dash from the home screen. If it asks, type the same code.
 3. Open **Options** and tap **Turn on alerts**. A test alert should arrive.
+
+Alerts arrive even when Tailscale is off on the phone. Opening the dashboard needs it on.
+
+### If you lose your phone
+
+Open **Options** on another device and press **Sign out** next to the phone. Its alerts stop too.
+`./dash phone --off` signs out every phone and stops sharing the dashboard.
 
 Tap an alert to open that run, then approve or reply there.
 
@@ -80,6 +96,9 @@ laptop runs from the dashboard, but follow-up replies must be typed on the lapto
 
 ## Using it
 
+- **Names:** a run in tmux is called what its pane is called. Any other run has the name on its tab.
+  Until there is one, you see the folder name. Claude sets both from what you are working on, and
+  typing `/rename` in Claude Code changes it.
 - **tmux:** each run shows its session, window and pane. Replies are typed into that pane,
   but only if Claude is what the pane is showing.
 - **Alerts on or off:** Options turns them on or off for the device you are using.
@@ -119,6 +138,8 @@ Change these numbers in `~/.config/claude-dash/config.json`, then run `./dash in
 ## Privacy and safety
 
 - The access key lets someone run Claude, and so commands, on the machine. Keep it private.
+- A signed-in phone can do the same. It gets its own sign-in, never the access key, so you can sign it out
+  alone. It can't let in other phones or replace the key.
 - Alerts contain only the folder name and the status, encrypted, and travel through your
   browser's push service (Apple's for an iPhone). Code and prompts are never included.
 - Prompts and replies shown on the page are stored for 7 days after the
@@ -137,6 +158,8 @@ dashboard is down, the hook gives up within a second and Claude carries on as no
 | `claude_dash/runs.py` | Turns events into runs, progress and alerts |
 | `claude_dash/questions.py` | Tells a finished run from one waiting for your decision |
 | `claude_dash/approvals.py` | Requests waiting for your answer |
+| `claude_dash/names.py` | Finds what each run is called |
+| `claude_dash/phones.py` | Phone sign-in and Tailscale |
 | `claude_dash/runner.py`, `tmux.py` | Starting runs and replying |
 | `claude_dash/server.py`, `push.py`, `static/` | Web server, alerts and the page |
 | `claude_dash/window.swift`, `window.py` | The Mac pop-out window, built on your Mac when you install |

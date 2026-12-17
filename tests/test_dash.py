@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from claude_dash import config, hooks, push, questions, server, tmux
+from claude_dash import config, hooks, names, phones, push, questions, server, tmux
 
 SID = "11111111-1111-1111-1111-111111111111"
 
@@ -204,7 +204,8 @@ async def test_the_real_hook_script(dash, cfg, tmp_path, monkeypatch):
     # A stand-in tmux, to check the pane is looked up and reported.
     fake = tmp_path / "bin/tmux"
     fake.parent.mkdir()
-    fake.write_text("#!/bin/sh\necho '%7:train:3.0:caf\u00e9'\n")
+    fake.write_text("#!/bin/sh\ncase \"$*\" in *pane_title*) echo '1:vm:\u2733 Fix: caf\u00e9';; "
+                    "*) echo '%7:train:3.0:caf\u00e9';; esac\n")
     fake.chmod(0o755)
     env = {"PATH": f"{fake.parent}:{os.environ['PATH']}", "TMUX": "/tmp/sock,1,0", "TMUX_PANE": "%7"}
 
@@ -220,6 +221,7 @@ async def test_the_real_hook_script(dash, cfg, tmp_path, monkeypatch):
     run = dash.runs.runs[SID]
     assert (run["tmux"]["session"], run["tmux"]["window_name"], run["tmux"]["socket"]) == (
         "train", "caf\u00e9", "/tmp/sock")
+    assert dash.runs.view()[0]["name"] == "Fix: caf\u00e9"
 
     prompt = dict(hook_event_name="PermissionRequest", tool_name="Bash", tool_input={"command": "ls"})
     process = await hook("ask", **prompt)
@@ -250,7 +252,8 @@ async def test_muting_a_tmux_session(dash, cfg):
     where = {"X-Dash-Tmux": "%5:scratch:2.1:my: window", "X-Dash-Socket": "/tmp/s"}
     run = await send(dash, "UserPromptSubmit", prompt="go", headers=where)
     assert run["tmux"] == {"pane_id": "%5", "session": "scratch", "window": 2, "pane": 1,
-                           "window_name": "my: window", "socket": "/tmp/s"}
+                           "window_name": "my: window", "socket": "/tmp/s",
+                           "title": "", "host": "", "named": False}
     key = dash.runs.view()[0]["mute_key"]
     assert key == f"tmux:{cfg['host_name']}/scratch"
     for muted, expected in ((True, []), (False, ["failed"])):
@@ -316,6 +319,39 @@ async def test_naming_the_machine(dash):
     assert await name("  My   Mac ") == "My Mac"
     assert config.load()["label"] == "My Mac"
     assert await name("") == dash.cfg["host_name"]
+
+
+@pytest.mark.parametrize("pane, tab, expected", [
+    ("0:vm:\u2802 Retrain the model", "Other", "Retrain the model"),
+    ("1:vm:vm.local", "Tidy up", "my-window"),      # the pane has no title, but you named the window
+    ("0:vm:vm", "Tidy up", "Tidy up"),
+    ("0:vm:me@vm: ~/code", "", "finance"),
+    ("0:vm:\u2733 Claude Code", "", "finance"),
+    (None, "Tidy up", "Tidy up"),
+    (None, "", "finance"),
+])
+def test_what_a_run_is_called(pane, tab, expected):
+    where = tmux.parse("%1:train:0.0:my-window", "/s", pane) if pane else None
+    assert names.of({"tmux": where, "tab": tab, "project": "finance"}) == expected
+
+
+def test_reading_tab_titles(cfg):
+    path = config.CLAUDE_HOME / "projects/p" / f"{SID}.jsonl"
+    path.parent.mkdir(parents=True)
+    tabs = names.Tabs()
+    assert tabs.title(SID) == ""
+    with path.open("a") as file:
+        file.write('{"type":"user"}\n{"type":"ai-title","aiTitle":"Fix tests"}\n')
+        file.flush()
+        assert tabs.title(SID) == "Fix tests"
+        file.write('{"type":"custom-title","custom')  # half written
+        file.flush()
+        assert tabs.title(SID) == "Fix tests"
+        file.write('Title":"Mine"}\n')
+        file.flush()
+        assert tabs.title(SID) == "Mine"
+    assert tabs.title(SID, "From the app") == "From the app"
+    assert tabs.title("../../etc") == ""
 
 
 async def test_hiding_a_run(dash):
@@ -409,3 +445,150 @@ async def test_typing_into_a_real_tmux_pane(tmp_path):
         assert "line one\nline two\n" in out.read_text().replace("\r", "\n")
     finally:
         run("kill-server")
+
+
+async def code_for(dash):
+    return (await (await dash.client.post("/api/phones/code", json={}, headers=dash.owner)).json())["code"]
+
+
+async def phone_login(dash, code):
+    """Sign in as an iPhone. Returns its headers, or None if it was refused."""
+    dash.client.session.cookie_jar.clear()
+    r = await dash.client.post("/api/login", json={"token": code}, headers={
+        "User-Agent": "Mozilla/5.0 (iPhone)", "X-Forwarded-Proto": "https"})
+    if r.status != 200:
+        return None
+    cookie = next(iter(r.cookies.values()))
+    assert cookie["secure"] and cookie["httponly"]
+    dash.client.session.cookie_jar.clear()
+    return {"Cookie": f"{cookie.key}={cookie.value}"}
+
+
+async def test_signing_in_on_a_phone(dash, cfg, monkeypatch):
+    monkeypatch.setattr(push, "send", lambda *a: "")
+    assert await phone_login(dash, "AAAAAAAA") is None  # no code has been made
+    code = await code_for(dash)
+    phone = await phone_login(dash, f"{code[:4].lower()}-{code[4:]} ")
+    other = await phone_login(dash, code)
+    assert phone and other and cfg["token"] not in phone["Cookie"]
+    assert [p["name"] for p in dash.phones.list] == ["iPhone", "iPhone"]
+    assert (await dash.client.get("/api/push", headers=phone)).status == 200
+    # A phone can't let in others, or replace the key.
+    for path in ("code", "off"):
+        assert (await dash.client.post(f"/api/phones/{path}", json={}, headers=phone)).status == 401
+    assert (await dash.client.post("/api/new-key", json={}, headers=phone)).status == 401
+
+    for who, endpoint in ((phone, "https://push/1"), (other, "https://push/2")):
+        await dash.client.post("/api/push", headers=who, json={
+            "endpoint": endpoint, "keys": {"p256dh": "x", "auth": "y"}})
+    # It is still signed in after a restart, and its secret isn't in the file.
+    dash.save()
+    saved = config.STATE.read_text()
+    assert phone["Cookie"].split("=", 1)[1] not in saved
+    assert server.Dashboard(cfg).phones.list == dash.phones.list
+
+    # Signing one out also stops its alerts, and leaves the other alone.
+    await dash.client.delete(f"/api/phones/{dash.phones.list[0]['id']}", headers=dash.owner)
+    assert (await dash.client.get("/api/push", headers=phone)).status == 401
+    assert (await dash.client.get("/api/push", headers=other)).status == 200
+    assert [d["endpoint"] for d in dash.devices] == ["https://push/2"]
+    await dash.client.post("/api/phones/off", json={}, headers=dash.owner)
+    assert (await dash.client.get("/api/push", headers=other)).status == 401 and dash.devices == []
+
+
+async def test_signing_out_closes_an_open_page(dash):
+    phone = await phone_login(dash, await code_for(dash))
+    stream = await dash.client.get("/api/stream", headers=phone)
+    assert b'"runs"' in await stream.content.readline()
+    await dash.client.post("/api/phones/off", json={}, headers=dash.owner)
+    rest = await asyncio.wait_for(stream.content.read(), 3)  # it ends, and sends nothing more
+    assert b'"runs"' not in rest
+
+
+async def test_when_a_code_stops_working(dash):
+    tracker = dash.phones
+    code = tracker.new_code()
+    assert [bool(tracker.sign_in(code, "")) for _ in range(phones.CODE_USES + 1)] == [True] * phones.CODE_USES + [False]
+    code = tracker.new_code()
+    for _ in range(phones.WRONG_TRIES):
+        assert tracker.sign_in("nope", "") is None
+    assert tracker.sign_in(code, "") is None
+    code = tracker.new_code()
+    tracker.code["until"] = 0
+    assert tracker.sign_in(code, "") is None
+
+
+async def test_a_new_key(dash, cfg):
+    phone = await phone_login(dash, await code_for(dash))
+    old = dash.owner
+    assert (await dash.client.post("/api/new-key", json={}, headers=old)).status == 200
+    for who in (old, phone):
+        assert (await dash.client.get("/api/push", headers=who)).status == 401
+    new = {"Authorization": f"Bearer {config.load()['token']}"}
+    assert (await dash.client.get("/api/push", headers=new)).status == 200
+
+
+TAILSCALE = """#!/bin/sh
+echo "$*" >> "{log}"
+case "$*" in
+  "status --json") echo '{{"BackendState": "{state}", "Self": {{"DNSName": "vm.tail1.ts.net."}}}}';;
+  "serve status --json") echo '{shared}';;
+esac
+"""
+
+
+@pytest.mark.parametrize("state, shared, says, shares", [
+    ("Running", "{}", "https://vm.tail1.ts.net", True),
+    ("Running", "http://127.0.0.1:4000", "https://vm.tail1.ts.net", False),  # already shared
+    ("Running", "http://127.0.0.1:9999", "already shares something else", False),
+    ("NeedsLogin", "{}", "set up Tailscale first", False),
+])
+def test_the_phone_command(cfg, tmp_path, monkeypatch, capsys, state, shared, says, shares):
+    if shared != "{}":
+        shared = json.dumps({"Web": {"vm.tail1.ts.net:443": {"Handlers": {"/": {"Proxy": shared}}}}})
+    fake, log = tmp_path / "bin/tailscale", tmp_path / "log"
+    fake.parent.mkdir()
+    fake.write_text(TAILSCALE.format(log=log, state=state, shared=shared))
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake.parent}:{os.environ['PATH']}")
+    monkeypatch.setattr(phones, "_ask", lambda *a: {"code": "ABCDEFGH"})
+    try:
+        phones.command(type("Args", (), {"off": False}))
+        output = capsys.readouterr().out
+        assert "ABCD-EFGH" in output
+    except SystemExit as stopped:
+        output = str(stopped.code)
+    assert says in output
+    assert ("serve --bg 4000" in log.read_text()) == shares
+
+
+async def test_an_alert_a_phone_can_read(cfg, aiohttp_server):
+    """Send through a stand-in for Apple's service, then unlock it as the phone would."""
+    import base64
+    import http_ece
+    from aiohttp import web
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    key, auth, got = ec.generate_private_key(ec.SECP256R1()), os.urandom(16), {}
+
+    async def receive(request):
+        got.update(headers=request.headers, body=await request.read())
+        return web.Response(status=got.get("status", 201))
+
+    app = web.Application()
+    app.router.add_post("/x", receive)
+    service = await aiohttp_server(app)
+    public = key.public_key().public_bytes(
+        serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+    device = {"endpoint": str(service.make_url("/x")), "by": "some-phone", "keys": {
+        "p256dh": base64.urlsafe_b64encode(public).decode(), "auth": base64.urlsafe_b64encode(auth).decode()}}
+    run = {"id": SID, "project": "finance", "turn_started": time.time() - 65}
+    body = push.message(run, "permission")
+    assert await push.send_all(cfg, [device], body) == [device]
+    assert json.loads(http_ece.decrypt(got["body"], private_key=key, auth_secret=auth)) == body
+    assert got["headers"]["Urgency"] == "high" and b"finance" not in got["body"]
+    got["status"] = 403
+    assert "403" in await asyncio.to_thread(push.send, cfg, device, body)
+    assert await push.send_all(cfg, [device], body) == [device]
+    got["status"] = 410  # the phone has turned alerts off
+    assert await push.send_all(cfg, [device], body) == []

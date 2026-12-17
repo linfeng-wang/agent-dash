@@ -74,12 +74,12 @@ function place(run) {
   return parts.join(" · ");
 }
 
-// Just enough to tell runs with the same project name apart.
-function hint(run, mini) {
+// Where it is, next to its name.
+function hint(run) {
   const parts = [];
   if (run.tmux) parts.push(`${run.tmux.session}:${run.tmux.window}.${run.tmux.pane}`);
-  else if (state.runs.some((r) => r !== run && r.project === run.project)) parts.push(run.title);
-  if (run.host !== state.here && !mini) parts.push(run.host);   // the pop-out has machine headings
+  else if (run.name !== run.project) parts.push(run.project);
+  if (run.host !== state.here) parts.push(run.host);
   return parts.join(" · ");
 }
 
@@ -119,9 +119,9 @@ function tools(run, withMute) {
   return el("div", { className: "tools" },
     withMute ? tool(run.muted ? "Unmute" : "Mute", `${run.muted ? "Turn on" : "Turn off"} alerts for ${what}`,
       () => api("/api/mute", { key: run.mute_key, muted: !run.muted })) : null,
-    tool(run.hidden ? "Show" : "Hide", `${run.hidden ? "Show" : "Hide"} ${run.project}`,
+    tool(run.hidden ? "Show" : "Hide", `${run.hidden ? "Show" : "Hide"} ${run.name}`,
       () => api(`/api/runs/${run.id}/hide`, { hidden: !run.hidden })),
-    isActive(run) ? null : tool("Remove", `Remove ${run.project}`, () => remove(run.id)));
+    isActive(run) ? null : tool("Remove", `Remove ${run.name}`, () => remove(run.id)));
 }
 
 async function remove(id) {
@@ -182,14 +182,16 @@ function agentList(run, where, startOpen) {
 }
 
 // ---- one row per run -----------------------------------------------------------
+// Shown when you point at a run, as a long name may be cut short.
+const about = (run) => [run.name, `Started with: ${run.title}`, run.cwd, place(run)].filter(Boolean).join("\n");
 const look = (run) => `${run.status}${run.quiet ? " stuck" : ""}${isDone(run) ? " finished" : ""}`;
 
 function row(run, open, mini = false) {
   return el("article", { className: `run ${look(run)}${!mini && run.id === selected ? " selected" : ""}`,
-      title: [run.title, place(run)].filter(Boolean).join("\n") },
+      title: about(run) },
     el("span", { className: "dot" }),
     el("button", { className: "open", onclick: () => open(run.id) },
-      el("span", { className: "name" }, run.project), el("span", { className: "hint" }, hint(run, mini))),
+      el("span", { className: "name" }, run.name), mini ? null : el("span", { className: "hint" }, hint(run))),
     tools(run, !mini),
     el("span", { className: "time" }, run.muted && !mini ? `Muted · ${timing(run)}` : timing(run)),
     stateLine(run),
@@ -269,7 +271,7 @@ function rows() {
 
 // ---- the pop-out: the same runs, only smaller ----------------------------------
 const RECENT = 10 * 60;
-const WIDTH = { expanded: 296, small: 196 };
+const WIDTH = { expanded: 296, small: 230 };
 // The Mac window remembers the view itself and passes it in the address.
 let view = (isWindow ? new URLSearchParams(location.search).get("view") : prefs.get("view")) === "small" ? "small" : "expanded";
 const tellMac = (message) => window.webkit?.messageHandlers?.dash?.postMessage(message);
@@ -286,9 +288,9 @@ function setView(next) {
 
 // One line: what it is, whether it needs you, and how far along.
 function smallRow(run, open) {
-  return el("button", { className: `line ${look(run)}`, title: [run.title, place(run)].filter(Boolean).join("\n"),
+  return el("button", { className: `line ${look(run)}`, title: about(run),
     onclick: () => open(run.id) },
-    el("span", { className: "dot" }), el("span", { className: "name" }, run.project), progress(run) || el("span"));
+    el("span", { className: "dot" }), el("span", { className: "name" }, run.name), progress(run) || el("span"));
 }
 
 function miniPage(open) {
@@ -398,7 +400,7 @@ function drawPanel() {
     drawnRun = run.id;
     $("text").value = drafts[run.id] || "";
   }
-  $("title").textContent = run.title;
+  $("title").textContent = run.name;
   $("where").textContent = [run.project, place(run)].filter(Boolean).join(" · ");
   $("where").title = run.cwd;
   $("panel").querySelector(".tools")?.replaceWith(tools(run, true));
@@ -455,6 +457,13 @@ function draw() {
     floating.document.title = document.title;
     floating.document.body.replaceChildren(miniPage((id) => { select(id); window.focus(); }));
   }
+  const phones = state.phones || [];
+  $("phones").hidden = !phones.length;
+  $("phones").replaceChildren(el("p", { className: "dim" }, "Signed-in phones"), ...phones.map((phone) =>
+    el("div", { className: "bar" },
+      el("span", { className: "grow" }, phone.name, el("span", { className: "dim" },
+        phone.id === state.me ? " this one" : ` opened ${ago(Date.now() / 1000 - phone.seen)} ago`)),
+      tool("Sign out", `Sign out ${phone.name}`, () => api(`/api/phones/${phone.id}`, undefined, "DELETE")))));
   $("autorow").hidden = !state.window;
   followWindow();
 }
@@ -503,6 +512,10 @@ function left() {
   present = false;
 }
 
+// Phones quietly cut the connection of an app in the background.
+document.addEventListener("visibilitychange", () => {
+  if (isPhone && stream && document.visibilityState === "visible") { stream.close(); connect(); }
+});
 window.addEventListener("focus", arrived);
 window.addEventListener("pagehide", left);
 document.addEventListener("visibilitychange", () => (document.visibilityState === "visible" ? arrived() : left()));
@@ -567,7 +580,9 @@ async function currentSubscription() {
 
 async function setUpAlerts() {
   if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
-    $("alerts").onclick = () => toast(/iPhone|iPad/.test(navigator.userAgent)
+    $("alerts").onclick = () => toast(!window.isSecureContext
+      ? "Alerts need an https address, such as the one Tailscale gives"
+      : /iPhone|iPad/.test(navigator.userAgent)
       ? "First tap Share, then Add to Home Screen, and open Claude Dash from there"
       : "This browser doesn't support alerts here");
     return;
@@ -598,7 +613,9 @@ async function setUpAlerts() {
         userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, (c) => c.charCodeAt(0)),
       });
       // If the dashboard never heard about it, don't claim that alerts are on.
-      if (!await api("/api/push", device.toJSON())) await device.unsubscribe();
+      const reply = await api("/api/push", device.toJSON());
+      if (!reply) await device.unsubscribe();
+      else toast(reply.problem ? `The test alert failed. ${reply.problem}` : "Alerts are on. A test alert is on its way");
     } catch (error) {
       toast(`Could not turn on alerts: ${error.message}`);
     }
@@ -650,7 +667,7 @@ function connect() {
 }
 
 async function signIn(token) {
-  if (!await api("/api/login", { token })) return;
+  if (!await api("/api/login", { token })) return showLogin();
   connect();
   if (!isWindow) setUpAlerts();
 }
@@ -711,9 +728,11 @@ setInterval(() => { if ((isWindow || !$("app").hidden) && !document.activeElemen
     history.replaceState(null, "", `/#run=${selected}`);
     tabs?.postMessage("replaced");
   }
-  if (link.get("key")) {
+  const secret = link.get("key") || link.get("code");
+  if (secret) {
     history.replaceState(null, "", location.pathname + location.search);
-    return signIn(link.get("key"));
+    const ready = link.get("code") && await fetch("/api/push").catch(() => null);
+    if (!ready?.ok) return signIn(secret);   // a code scanned twice should not sign in twice
   }
   const check = await fetch("/api/push").catch(() => null);
   if (check && check.status === 401) return showLogin();

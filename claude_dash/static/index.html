@@ -17,10 +17,10 @@
 <body>
 <form id="login" class="login" hidden>
   <h1>Claude Dash</h1>
-  <label for="key">Access key</label>
-  <input id="key" type="password" autocomplete="current-password" required>
+  <label for="key">Access key or phone code</label>
+  <input id="key" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" required>
   <button class="primary">Sign in</button>
-  <p>Run <code>./dash link</code> on the machine hosting the dashboard to see the key.</p>
+  <p>On the machine hosting the dashboard, run <code>./dash phone</code> for a phone, or <code>./dash link</code> for the key.</p>
 </form>
 
 <div id="mini" hidden></div>
@@ -46,6 +46,7 @@
           <button id="alerts" class="quiet">Turn on alerts</button>
           <button id="popout" class="quiet">Open pop-out</button>
           <label id="autorow" hidden><input id="auto" type="checkbox"> Pop out when I leave this page</label>
+          <div id="phones" hidden></div>
         </div>
       </details>
     </nav>

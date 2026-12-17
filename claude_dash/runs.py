@@ -4,7 +4,7 @@ import re
 import time
 from pathlib import Path
 
-from . import questions
+from . import names, questions
 
 TEXT_LIMIT = 4000
 MESSAGE_LIMIT = 10000
@@ -79,7 +79,7 @@ class Runs:
         for run in runs.values():
             # These may be missing if an older version saved the run.
             for name, value in (("hidden", False), ("question", ""), ("wrapped_up", False),
-                                ("agents", {}), ("agent_names", []), ("agents_left", False)):
+                                ("tab", ""), ("agents", {}), ("agent_names", []), ("agents_left", False)):
                 run.setdefault(name, value)
             # Runs started from the dashboard cannot outlive it.
             if run["managed"]:
@@ -94,7 +94,7 @@ class Runs:
             now = time.time()
             self.runs[run_id] = {
                 "id": run_id, "host": host, "cwd": cwd,
-                "project": Path(cwd).name or cwd or "unknown", "title": "",
+                "project": Path(cwd).name or cwd or "unknown", "tab": "", "title": "",
                 "status": "idle", "activity": "", "tasks": {}, "thread": [],
                 "request": None, "managed": False, "open": True, "quiet": False,
                 "turn_started": now, "turn_ended": None, "updated": now,
@@ -370,6 +370,6 @@ class Runs:
 
     def view(self) -> list[dict]:
         """What the page is sent. Runs without a prompt yet are left out."""
-        shown = [{**r, "mute_key": mute_key(r), "muted": mute_key(r) in self.muted}
+        shown = [{**r, "name": names.of(r), "mute_key": mute_key(r), "muted": mute_key(r) in self.muted}
                  for r in self.runs.values() if r["title"]]
         return sorted(shown, key=lambda r: -r["updated"])

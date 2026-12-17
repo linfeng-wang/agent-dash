@@ -14,15 +14,18 @@ if [ -z "$1" ] && [ -n "$(find "$down" -mmin -1 2>/dev/null)" ]; then
   exit 0
 fi
 
-where=
+where= title=
 if [ -n "$TMUX_PANE" ]; then
   where=$(tmux display-message -p -t "$TMUX_PANE" \
     '#{pane_id}:#{session_name}:#{window_index}.#{pane_index}:#{window_name}' \
     2>/dev/null | tr -d '\r\n')
+  # Whether you named the window yourself, the machine, and the pane's title.
+  title=$(tmux display-message -p -t "$TMUX_PANE" \
+    '#{?automatic-rename,0,1}:#{host}:#{pane_title}' 2>/dev/null | tr -d '\r\n')
 fi
 
 mode=$1
-set -- -K "$dir/curl.conf" -H "X-Dash-Tmux: $where" -H "X-Dash-Socket: ${TMUX%%,*}" \
+set -- -K "$dir/curl.conf" -H "X-Dash-Tmux: $where" -H "X-Dash-Title: $title" -H "X-Dash-Socket: ${TMUX%%,*}" \
   --data-binary @-
 
 if [ "$mode" = ask ]; then

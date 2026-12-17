@@ -5,17 +5,21 @@ import hmac
 import json
 import logging
 import os
+import secrets
+import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from aiohttp import web
 
-from . import config, push, tmux
+from . import config, names, phones, push, tmux
 from .approvals import Approvals, Refused
 from .runner import Runner
 from .runs import Runs
 
 STATIC = Path(__file__).parent / "static"
+# Only for ./dash on this machine, so a lost phone can't let another one in.
+OWNER_ONLY = {"/api/phones/code", "/api/phones/off", "/api/new-key"}
 PUBLIC = {"/", "/window", "/sw.js", "/manifest.json", "/api/login"}
 log = logging.getLogger("claude-dash")
 
@@ -27,7 +31,9 @@ def live_sessions() -> dict[str, dict]:
         try:
             data = json.loads(path.read_text())
             os.kill(data["pid"], 0)
-            found[data["sessionId"]] = {"pid": data["pid"], "status": data.get("status")}
+            # A "derived" name is only a placeholder, made from the folder.
+            name = data.get("name") if data.get("nameSource") != "derived" else ""
+            found[data["sessionId"]] = {"pid": data["pid"], "status": data.get("status"), "name": name or ""}
         except (OSError, ValueError, KeyError, TypeError):
             continue  # finished, or a format we don't know
     return found
@@ -39,16 +45,19 @@ class Dashboard:
         self.runs = Runs(cfg)
         self.devices: list[dict] = []
         self.pages: set[asyncio.Event] = set()
+        self.phones = phones.Phones()
         self.windows: set[asyncio.Queue] = set()  # Mac pop-out windows
         self.wanted: dict | None = None  # the run last clicked in one
         self.opened = asyncio.Event()
         self.approvals = Approvals(self.runs, self.changed)
         self.runner = Runner(self.runs, self.approvals, cfg["host_name"], self.changed)
+        self.tabs = names.Tabs()
         self.unsaved = False
         self.closing = False
         if config.STATE.exists():
             saved = json.loads(config.STATE.read_text())
             self.devices = saved["devices"]
+            self.phones.list = saved.get("phones", [])
             self.runs.muted = set(saved["muted"])
             self.runs.restore(saved["runs"])
 
@@ -61,7 +70,7 @@ class Dashboard:
         if self.unsaved:
             self.unsaved = False
             config.write_private(config.STATE, json.dumps(
-                {"runs": self.runs.dump(), "devices": self.devices,
+                {"runs": self.runs.dump(), "devices": self.devices, "phones": self.phones.list,
                  "muted": sorted(self.runs.muted)}))
 
     async def watch(self) -> None:
@@ -69,7 +78,9 @@ class Dashboard:
         while True:
             try:
                 before = json.dumps(self.runs.view())
-                due = self.runs.tick(live_sessions(), self.cfg["host_name"])
+                live = live_sessions()
+                await asyncio.to_thread(self.name_tabs, live)
+                due = self.runs.tick(live, self.cfg["host_name"])
                 if json.dumps(self.runs.view()) != before:
                     self.changed()
                 for run, kind in due:
@@ -78,6 +89,12 @@ class Dashboard:
             except Exception:
                 log.exception("check failed")
             await asyncio.sleep(2)
+
+    def name_tabs(self, live: dict[str, dict]) -> None:
+        for run in list(self.runs.runs.values()):
+            if run["host"] == self.cfg["host_name"]:
+                title = self.tabs.title(run["id"], live.get(run["id"], {}).get("name", ""))
+                run["tab"] = title or run["tab"]
 
     async def alert(self, body: dict) -> None:
         sent_to = list(self.devices)
@@ -91,6 +108,13 @@ class Dashboard:
     def _is(self, given: str | None, name: str) -> bool:
         return hmac.compare_digest((given or "").encode(), self.cfg[name].encode())
 
+    def _who(self, request) -> str | None:
+        """"owner", a phone's id, or None for someone who hasn't signed in."""
+        given = [request.headers.get("Authorization", "").removeprefix("Bearer "), *request.cookies.values()]
+        if any(self._is(secret, "token") for secret in given):
+            return "owner"
+        return next((p["id"] for p in map(self.phones.find, given) if p), None)
+
     @web.middleware
     async def guard(self, request: web.Request, handler):
         bearer = request.headers.get("Authorization", "").removeprefix("Bearer ")
@@ -98,8 +122,10 @@ class Dashboard:
             allowed = self._is(bearer, "report_token")
         elif request.path in PUBLIC or request.path.startswith("/static/"):
             allowed = True
+        elif request.path in OWNER_ONLY:
+            allowed = self._is(bearer, "token")
         else:
-            allowed = any(self._is(given, "token") for given in (bearer, *request.cookies.values()))
+            allowed = self._who(request) is not None
         if not allowed:
             return web.json_response({"error": "Please sign in"}, status=401)
         # Stop other websites from sending commands with your cookie.
@@ -121,15 +147,18 @@ class Dashboard:
     # ---- pages and API -----------------------------------------------------
     async def login(self, request):
         data = await request.json()
-        if not self._is(data["token"], "token"):
+        secret = self.cfg["token"] if self._is(data["token"], "token") else (
+            self.phones.sign_in(data["token"], request.headers.get("User-Agent", "")))
+        if not secret:
             await asyncio.sleep(1)
-            return web.json_response({"error": "That key is not right"}, status=401)
+            return web.json_response({"error": "That key or code is not right, or has run out"}, status=401)
+        self.changed()
         response = web.json_response({"ok": True})
         https = request.headers.get("X-Forwarded-Proto", request.scheme) == "https"
         # Browsers share cookies between ports, so a Mac and a VM dashboard that are
         # both opened on localhost need different names.
         name = "claude_dash_" + hashlib.sha256(self.cfg["token"].encode()).hexdigest()[:8]
-        response.set_cookie(name, self.cfg["token"], max_age=365 * 24 * 3600,
+        response.set_cookie(name, secret, max_age=365 * 24 * 3600,
                             httponly=True, samesite="Strict", secure=https)
         return response
 
@@ -140,9 +169,10 @@ class Dashboard:
 
     def _record(self, request, event: dict) -> None:
         # Header bytes that aren't plain text arrive as surrogates; undo that.
-        where = request.headers.get("X-Dash-Tmux", "").encode(errors="surrogateescape")
+        where, title = (request.headers.get(name, "").encode(errors="surrogateescape").decode(errors="replace")
+                        for name in ("X-Dash-Tmux", "X-Dash-Title"))
         self.runs.event(event, request.headers.get("X-Dash-Host", ""), tmux.parse(
-            where.decode(errors="replace"), request.headers.get("X-Dash-Socket", "")))
+            where, request.headers.get("X-Dash-Socket", ""), title))
 
     async def ask(self, request):
         """A permission prompt from any run. Holds the hook until you answer."""
@@ -179,16 +209,23 @@ class Dashboard:
         await response.prepare(request)
         page = asyncio.Event()
         page.set()
+        me = self._who(request)
+        for phone in self.phones.list:
+            if phone["id"] == me:
+                phone["seen"] = time.time()
         self.pages.add(page)
         try:
             while not self.closing:
                 try:
                     await asyncio.wait_for(page.wait(), 20)
                     page.clear()
+                    if not self._who(request):
+                        break  # signed out since this page was opened
                     data = {"here": self.cfg["host_name"],
                             "name": self.cfg.get("label") or self.cfg["host_name"], "runs": self.runs.view(),
                             "muted": sorted(self.runs.muted),
-                            "window": bool(self.windows), "wanted": self.wanted}
+                            "window": bool(self.windows), "wanted": self.wanted, "me": me,
+                            "phones": [{k: p[k] for k in ("id", "name", "seen")} for p in self.phones.list]}
                     await response.write(f"data: {json.dumps(data)}\n\n".encode())
                     await asyncio.sleep(0.2)  # group bursts of changes
                 except asyncio.TimeoutError:
@@ -214,6 +251,8 @@ class Dashboard:
                     event = await asyncio.wait_for(events.get(), 20)
                 except asyncio.TimeoutError:
                     event = ""  # shows the window we are still here
+                if event is None:
+                    break  # its key was replaced
                 await response.write(f"{event}\n".encode())
         except ConnectionError:
             pass
@@ -316,18 +355,50 @@ class Dashboard:
     async def subscribe(self, request):
         device = await request.json()
         device = {"endpoint": device["endpoint"], "keys": {
-            "p256dh": device["keys"]["p256dh"], "auth": device["keys"]["auth"]}}
+            "p256dh": device["keys"]["p256dh"], "auth": device["keys"]["auth"]},
+            "by": self._who(request)}
         self.devices = [d for d in self.devices if d["endpoint"] != device["endpoint"]]
         self.devices.append(device)
         self.changed()
-        await push.send_all(self.cfg, [device], {
+        problem = await asyncio.to_thread(push.send, self.cfg, device, {
             "title": "Claude Dash", "body": push.MESSAGES["test"], "run": ""})
-        return web.json_response({"ok": True})
+        return web.json_response({"ok": True, "problem": problem})
 
     async def unsubscribe(self, request):
         endpoint = (await request.json())["endpoint"]
         self.devices = [d for d in self.devices if d["endpoint"] != endpoint]
         self.changed()
+        return web.json_response({"ok": True})
+
+    # ---- phones ------------------------------------------------------------
+    async def phone_code(self, _request):
+        return web.json_response({"code": self.phones.new_code()})
+
+    async def phone_remove(self, request):
+        phone = request.match_info["id"]
+        self.phones.remove(phone)
+        self.devices = [d for d in self.devices if d.get("by") != phone]  # and no more alerts
+        self.changed()
+        self.save()
+        return web.json_response({"ok": True})
+
+    async def phones_off(self, _request):
+        ids = {p["id"] for p in self.phones.list}
+        self.phones.list, self.phones.code = [], None
+        self.devices = [d for d in self.devices if d.get("by") not in ids]
+        self.changed()
+        self.save()
+        return web.json_response({"ok": True})
+
+    async def new_key(self, _request):
+        """Replaces the access key, which signs out every browser and phone."""
+        self.cfg["token"] = secrets.token_urlsafe(24)
+        config.save(self.cfg)
+        self.phones.list, self.phones.code, self.devices = [], None, []
+        for events in self.windows:
+            events.put_nowait(None)
+        self.changed()
+        self.save()
         return web.json_response({"ok": True})
 
     def app(self) -> web.Application:
@@ -360,6 +431,10 @@ class Dashboard:
             web.post("/api/runs/{id}/show", self.show),
             web.get("/api/window", self.window),
             web.post("/api/page", self.page),
+            web.post("/api/phones/code", self.phone_code),
+            web.post("/api/phones/off", self.phones_off),
+            web.delete("/api/phones/{id}", self.phone_remove),
+            web.post("/api/new-key", self.new_key),
             web.get("/api/push", self.push_key),
             web.post("/api/push", self.subscribe),
             web.delete("/api/push", self.unsubscribe),

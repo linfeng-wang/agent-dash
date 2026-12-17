@@ -4,13 +4,14 @@ import re
 import shutil
 
 
-def parse(where: str, socket: str) -> dict | None:
-    """Read what hook.sh reports: "%5:train:1.0:window name"."""
+def parse(where: str, socket: str, title: str = "") -> dict | None:
+    """Read what hook.sh reports: "%5:train:1.0:window name" and "named:host:pane title"."""
     match = re.fullmatch(r"(%\d+):([^:]*):(\d+)\.(\d+):(.*)", where or "")
     if not match:
         return None
     pane_id, session, window, pane, name = match.groups()
-    return {"pane_id": pane_id, "session": session, "window": int(window),
+    named, host, title = (title.split(":", 2) + ["", "", ""])[:3]
+    return {"title": title, "host": host, "named": named == "1", "pane_id": pane_id, "session": session, "window": int(window),
             "pane": int(pane), "window_name": name, "socket": socket}
 
 

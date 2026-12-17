@@ -5,7 +5,7 @@ import time
 import urllib.error
 import urllib.request
 
-from . import config, hooks, service, window
+from . import config, hooks, phones, service, window
 
 
 def answers(url: str, report_token: str) -> bool:
@@ -103,6 +103,9 @@ def main() -> None:
     other = add("connect", connect, "send this machine's runs to a dashboard elsewhere")
     other.add_argument("url")
     other.add_argument("report_key")
+    add("phone", phones.command, "sign in on a phone").add_argument(
+        "--off", action="store_true", help="sign out every phone and close the way in")
+    add("new-key", phones.new_key, "replace the access key and sign out every device")
     add("window", window.choose, "choose which dashboard the Mac pop-out window shows")
     add("logs", lambda _a: service.show_logs(), "show recent log messages")
     add("uninstall", uninstall, "remove the service and hooks")
