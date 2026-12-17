@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Claude Dash</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-title" content="Claude Dash">
+<meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14171c" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/static/icon-192.png">
+<link rel="apple-touch-icon" href="/static/icon-192.png">
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/markdown.js" defer></script>
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<form id="login" class="login" hidden>
+  <h1>Claude Dash</h1>
+  <label for="key">Access key</label>
+  <input id="key" type="password" autocomplete="current-password" required>
+  <button class="primary">Sign in</button>
+  <p>Run <code>./dash link</code> on the machine hosting the dashboard to see the key.</p>
+</form>
+
+<div id="app" hidden>
+  <header>
+    <h1>Claude Dash</h1>
+    <span id="offline" role="status" hidden>Reconnecting…</span>
+    <nav>
+      <select id="group" aria-label="Group runs">
+        <option value="status">Group by status</option>
+        <option value="machine">Group by machine</option>
+      </select>
+      <button id="new">New run</button>
+      <button id="alerts">Turn on alerts</button>
+      <button id="popout">Pop out</button>
+    </nav>
+  </header>
+  <main>
+    <section id="list" aria-label="Runs"></section>
+    <aside id="panel" aria-label="Selected run" hidden>
+      <div class="top">
+        <div class="bar">
+          <div class="grow"><h2 id="title"></h2></div>
+          <button id="stop">Stop</button>
+          <button id="dismiss">Remove</button>
+          <button id="back">Close</button>
+        </div>
+        <p id="where" class="dim"></p>
+        <details id="taskbox"><summary id="tasksum"></summary><ul id="tasks"></ul></details>
+      </div>
+      <div id="chat">
+        <div id="thread"></div>
+        <div id="agents"></div>
+        <div id="request"></div>
+        <div id="outcome" role="status"></div>
+      </div>
+      <form id="reply">
+        <div class="box">
+          <textarea id="text" rows="1" aria-label="Reply" placeholder="Reply to Claude"></textarea>
+          <button class="primary">Send</button>
+        </div>
+        <p id="hint" class="dim"></p>
+      </form>
+    </aside>
+  </main>
+</div>
+
+<dialog id="start">
+  <form method="dialog" id="startform">
+    <h2>New run</h2>
+    <label for="cwd">Folder on <span id="here"></span></label>
+    <input id="cwd" list="folders" required placeholder="~/Codes/project" autocapitalize="off" autocorrect="off">
+    <datalist id="folders"></datalist>
+    <label for="prompt">What should Claude do?</label>
+    <textarea id="prompt" rows="5" required></textarea>
+    <div class="bar"><button type="button" id="cancel">Cancel</button><button class="primary">Start</button></div>
+  </form>
+</dialog>
+<div id="toast" role="alert" hidden></div>
+</body>
+</html>

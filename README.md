@@ -1,0 +1,138 @@
+# Claude Dash
+
+One screen for all your Claude Code runs: what needs you, what is running and how
+far along it is, and what has finished. You can approve, deny and reply from the
+page, keep it floating on your screen, and get alerts on your Mac and iPhone.
+
+## Install
+
+You need `curl`, and Claude Code installed and signed in. The same command works on
+a Mac and on a Linux VM, and installs everything else (including Python):
+
+```bash
+./dash install
+```
+
+It starts the dashboard in the background, starts it again after a reboot, and adds
+hooks to `~/.claude/settings.json` (your old file is backed up next to it). Open the
+link it prints. Restart any Claude runs that were already open so they are included.
+
+| Command | What it does |
+|---|---|
+| `./dash link` | Show the address and access key |
+| `./dash logs` | Show recent log messages |
+| `./dash install` | Run again after updating or moving this folder |
+| `./dash install --port 4100` | Use another port |
+| `./dash uninstall` | Remove the background service and hooks |
+
+## On a VM
+
+Copy this folder to the VM from your laptop, then run `./dash install` there:
+
+```bash
+rsync -av --exclude .venv ./ your-vm:claude-dashboard/
+```
+
+The dashboard only
+accepts connections from the VM itself, so choose a private way in.
+
+**From your laptop**, with nothing extra to install:
+
+```bash
+ssh -N -L 4001:localhost:4000 your-vm
+```
+
+Then open the link that `./dash link` prints on the VM, with `4000` changed to `4001`. (4001 avoids
+a clash if the laptop has its own dashboard.)
+
+**From your phone**, with [Tailscale](https://tailscale.com) on the VM and the phone:
+
+```bash
+tailscale serve --bg 4000
+```
+
+This prints a private `https://…ts.net` address that only your devices can open. Do not use
+`tailscale funnel` or open the port in Azure: either would put it on the public internet.
+
+On Azure, also check that **Auto-shutdown** is off for the VM, or your runs will stop with it.
+
+### iPhone alerts
+
+Needs iOS 16.4 or later and the `https` address above.
+
+1. Open the address in Safari, then Share > **Add to Home Screen**.
+2. Open Claude Dash from the home screen and paste the access key.
+3. Tap **Turn on alerts**. A test alert should arrive.
+
+Tap an alert to open that run, then approve or reply there.
+
+### Show laptop runs on the VM's dashboard
+
+On the VM, run `./dash link --report`. On the laptop, use the address and report key:
+
+```bash
+./dash connect https://your-vm.your-network.ts.net REPORT_KEY
+```
+
+The report key can only send updates; it cannot start Claude. You can approve and answer
+laptop runs from the dashboard, but follow-up replies must be typed on the laptop.
+
+## Using it
+
+- **tmux:** each run shows its session, window and pane. Replies are typed into that pane,
+  but only if Claude is what the pane is showing.
+- **Alerts on or off:** the button at the top turns them on or off for the device you are using.
+- **Muting:** Mute turns alerts off for the whole tmux session, including future runs in
+  a session with the same name. Outside tmux it mutes that one run. Muted runs stay on screen.
+- **Finished or waiting:** when Claude stops, the dashboard reads the end of its last message. If it
+  asks you something, the run goes under "Needs you" with the question; otherwise it is "Finished".
+  This can misjudge, so "Mark as done" clears a question that needs no answer.
+- **Grouping:** choose "Group by status" or "Group by machine" at the top. Click a heading to fold it.
+- **Hiding and removing:** Hide moves a run into a folded "Hidden" section; it still sends alerts
+  unless you mute it. Remove takes a stopped run off the list until you next send it a prompt.
+- **Agents:** a run that uses several agents has a foldable list with a bar for each one. If it ends
+  its turn while agents are still working, it stays under "Running" until they report back.
+- **Runs open elsewhere** (a plain terminal or the Claude app): your reply continues in a copy,
+  because two programs must not write to one conversation.
+- **Progress** is Claude's own task list. Short runs often have none, so they show a
+  moving bar that only means "working".
+- **Pop out** stays above other windows in Chrome and Edge. It keeps finished runs while their
+  session is open, and for 10 minutes after it closes. Hidden runs are left out. Point at a run to
+  hide or remove it.
+
+| Alert | When |
+|---|---|
+| Permission or question | Unanswered for 5 seconds |
+| Waiting for your decision | Claude stopped on a question. After a quick turn, you get 30 seconds to answer first |
+| Finished | The turn took 30 seconds or more |
+| Stopped with an error | Always, including crashes |
+| May be stuck | No activity for 15 minutes |
+
+Change these numbers in `~/.config/claude-dash/config.json`, then run `./dash install`.
+
+## Privacy and safety
+
+- The access key lets someone run Claude, and so commands, on the machine. Keep it private.
+- Alerts contain only the folder name and the status, encrypted, and travel through your
+  browser's push service (Apple's for an iPhone). Code and prompts are never included.
+- Prompts and replies shown on the page are stored for 7 days after the
+  session closes in `~/.config/claude-dash`,
+  readable only by you.
+
+## How it works
+
+Claude Code runs `hook.sh` at set moments, which posts the event to the dashboard. If the
+dashboard is down, the hook gives up within a second and Claude carries on as normal.
+
+| File | Purpose |
+|---|---|
+| `dash` | Installs dependencies and runs commands |
+| `claude_dash/hook.sh`, `hooks.py` | Reporting from Claude Code, and setting that up |
+| `claude_dash/runs.py` | Turns events into runs, progress and alerts |
+| `claude_dash/questions.py` | Tells a finished run from one waiting for your decision |
+| `claude_dash/approvals.py` | Requests waiting for your answer |
+| `claude_dash/runner.py`, `tmux.py` | Starting runs and replying |
+| `claude_dash/server.py`, `push.py`, `static/` | Web server, alerts and the page |
+| `claude_dash/service.py` | Background service: launchd on Mac, systemd on Linux |
+
+Run the tests with `uv run pytest`. The tmux test runs only where tmux is installed.

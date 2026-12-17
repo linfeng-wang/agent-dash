@@ -1,0 +1,112 @@
+import argparse
+import shutil
+import sys
+import time
+import urllib.error
+import urllib.request
+
+from . import config, hooks, service
+
+
+def answers(url: str, report_token: str) -> bool:
+    """Check that a dashboard is reachable there and accepts our token."""
+    request = urllib.request.Request(
+        f"{url}/api/event", data=b"{}", headers={"Authorization": f"Bearer {report_token}"})
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        return opener.open(request, timeout=5).status == 204
+    except (urllib.error.URLError, OSError):
+        return False
+
+
+def link(cfg: dict) -> None:
+    print(f"\nOpen the dashboard:  http://localhost:{cfg['port']}/#key={cfg['token']}")
+    print(f"Access key (for your phone):  {cfg['token']}")
+    print("Keep the key private: it lets someone run Claude on this machine.")
+
+
+def install(args) -> None:
+    for tool in ("claude", "curl"):
+        if not shutil.which(tool):
+            sys.exit(f"Please install '{tool}' first, and check it runs in this terminal")
+    cfg = config.load()
+    if args.port:
+        cfg["port"] = args.port
+        config.save(cfg)
+    service.install()
+    url = f"http://127.0.0.1:{cfg['port']}"
+    for _ in range(40):
+        if answers(url, cfg["report_token"]):
+            break
+        time.sleep(0.25)
+    else:
+        service.uninstall()
+        sys.exit(f"The dashboard did not start. Is port {cfg['port']} in use? "
+                 "Try ./dash install --port 4100, or see ./dash logs")
+    added(hooks.install(url, cfg["report_token"], cfg["host_name"]))
+    print("The dashboard is running, and will start by itself from now on.")
+    link(cfg)
+
+
+def added(backup) -> None:
+    print("Claude Code will report its runs. Restart runs that are already open to include them.")
+    if backup:
+        print(f"Your old Claude settings were saved as {backup}")
+
+
+def connect(args) -> None:
+    url = args.url.rstrip("/")
+    if "'" in url or not url.startswith(("http://", "https://")):
+        sys.exit("The address should look like https://my-vm.example.ts.net")
+    if not answers(url, args.report_key):
+        sys.exit(f"Could not reach a dashboard at {url} with that report key")
+    service.uninstall()
+    added(hooks.install(url, args.report_key, config.load()["host_name"]))
+
+
+def uninstall(_args) -> None:
+    backup = hooks.uninstall()
+    service.uninstall()
+    print("Removed the background service and the Claude Code hooks.")
+    if backup:
+        print(f"Your previous Claude settings were saved as {backup}")
+    print(f"Run history and keys are still in {config.HOME}; delete that folder to remove them.")
+
+
+def serve(_args) -> None:
+    from .server import serve as run
+    run(config.load())
+
+
+def show_link(args) -> None:
+    cfg = config.load()
+    link(cfg)
+    if args.report:
+        print(f"\nReport key (for ./dash connect on another machine):  {cfg['report_token']}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="./dash")
+    commands = parser.add_subparsers(required=True, metavar="command")
+
+    def add(name, run, text):
+        command = commands.add_parser(name, help=text)
+        command.set_defaults(run=run)
+        return command
+
+    add("install", install, "install and start the dashboard on this machine").add_argument(
+        "--port", type=int, help="default 4000")
+    add("link", show_link, "show the address and access key").add_argument(
+        "--report", action="store_true", help="also show the key other machines report with")
+    other = add("connect", connect, "send this machine's runs to a dashboard elsewhere")
+    other.add_argument("url")
+    other.add_argument("report_key")
+    add("logs", lambda _a: service.show_logs(), "show recent log messages")
+    add("uninstall", uninstall, "remove the service and hooks")
+    add("serve", serve, "run the dashboard in this terminal (used by the service)")
+    args = parser.parse_args()
+    args.run(args)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,17 @@
+#!/bin/sh
+# Claude Dash: installs its own dependencies, then runs the given command.
+set -e
+cd "$(dirname "$0")"
+PATH="$PATH:$HOME/.local/bin"
+export PATH
+
+if [ ! -x .venv/bin/python ] || [ "$1" = install ] || [ "$1" = connect ]; then
+  command -v curl >/dev/null || { echo "Please install curl first"; exit 1; }
+  if ! command -v uv >/dev/null; then
+    echo "Installing uv, which manages Python and the packages..."
+    curl -LsSf https://astral.sh/uv/install.sh | sh
+  fi
+  echo "Installing dependencies..."
+  uv sync --frozen --quiet
+fi
+exec .venv/bin/python -m claude_dash "$@"
