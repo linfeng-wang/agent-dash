@@ -12,7 +12,7 @@ from . import config
 MAC = sys.platform == "darwin"
 LABEL = "local.claude-dash"
 LOG = config.HOME / "dash.log"
-PLIST = Path.home() / "Library/LaunchAgents" / f"{LABEL}.plist"
+AGENTS = Path.home() / "Library/LaunchAgents"
 UNIT = Path.home() / ".config/systemd/user/claude-dash.service"
 COMMAND = [sys.executable, "-m", "claude_dash", "serve"]
 
@@ -32,15 +32,33 @@ def _environment() -> dict:
     return env
 
 
+def start_job(label: str, settings: dict) -> None:
+    """Run something in the background on a Mac, now and after every login."""
+    stop_job(label)
+    AGENTS.mkdir(parents=True, exist_ok=True)
+    plist = AGENTS / f"{label}.plist"
+    plist.write_bytes(plistlib.dumps({
+        "Label": label, "RunAtLoad": True, "WorkingDirectory": str(Path.home()),
+        "StandardOutPath": str(LOG), "StandardErrorPath": str(LOG), **settings}))
+    _run("launchctl", "bootstrap", f"gui/{os.getuid()}", str(plist))
+
+
+def stop_job(label: str) -> None:
+    job = f"gui/{os.getuid()}/{label}"
+    _run("launchctl", "bootout", job, check=False)
+    # It closes in the background, and can't be installed again until it has.
+    for _ in range(100):
+        if _run("launchctl", "print", job, check=False).returncode:
+            break
+        time.sleep(0.25)
+    (AGENTS / f"{label}.plist").unlink(missing_ok=True)
+
+
 def install() -> None:
     uninstall()
     if MAC:
-        PLIST.parent.mkdir(parents=True, exist_ok=True)
-        PLIST.write_bytes(plistlib.dumps({
-            "Label": LABEL, "ProgramArguments": COMMAND, "RunAtLoad": True, "KeepAlive": True,
-            "EnvironmentVariables": _environment(), "WorkingDirectory": str(Path.home()),
-            "StandardOutPath": str(LOG), "StandardErrorPath": str(LOG)}))
-        _run("launchctl", "bootstrap", f"gui/{os.getuid()}", str(PLIST))
+        start_job(LABEL, {"ProgramArguments": COMMAND, "KeepAlive": True,
+                          "EnvironmentVariables": _environment()})
         return
     UNIT.parent.mkdir(parents=True, exist_ok=True)
     quoted = " ".join(f'"{part}"' for part in COMMAND)
@@ -60,14 +78,7 @@ def install() -> None:
 
 def uninstall() -> None:
     if MAC:
-        job = f"gui/{os.getuid()}/{LABEL}"
-        _run("launchctl", "bootout", job, check=False)
-        # It closes in the background, and can't be installed again until it has.
-        for _ in range(100):
-            if _run("launchctl", "print", job, check=False).returncode:
-                break
-            time.sleep(0.25)
-        PLIST.unlink(missing_ok=True)
+        stop_job(LABEL)
     elif UNIT.exists():
         _run("systemctl", "--user", "disable", "--now", "claude-dash", check=False)
         UNIT.unlink()

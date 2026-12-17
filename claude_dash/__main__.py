@@ -5,7 +5,7 @@ import time
 import urllib.error
 import urllib.request
 
-from . import config, hooks, service
+from . import config, hooks, service, window
 
 
 def answers(url: str, report_token: str) -> bool:
@@ -44,6 +44,7 @@ def install(args) -> None:
         sys.exit(f"The dashboard did not start. Is port {cfg['port']} in use? "
                  "Try ./dash install --port 4100, or see ./dash logs")
     added(hooks.install(url, cfg["report_token"], cfg["host_name"]))
+    window.install(cfg)
     print("The dashboard is running, and will start by itself from now on.")
     link(cfg)
 
@@ -67,6 +68,7 @@ def connect(args) -> None:
 def uninstall(_args) -> None:
     backup = hooks.uninstall()
     service.uninstall()
+    window.uninstall()
     print("Removed the background service and the Claude Code hooks.")
     if backup:
         print(f"Your previous Claude settings were saved as {backup}")
@@ -101,6 +103,7 @@ def main() -> None:
     other = add("connect", connect, "send this machine's runs to a dashboard elsewhere")
     other.add_argument("url")
     other.add_argument("report_key")
+    add("window", window.choose, "choose which dashboard the Mac pop-out window shows")
     add("logs", lambda _a: service.show_logs(), "show recent log messages")
     add("uninstall", uninstall, "remove the service and hooks")
     add("serve", serve, "run the dashboard in this terminal (used by the service)")

@@ -5,8 +5,8 @@
 <title>Claude Dash</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-title" content="Claude Dash">
-<meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#14171c" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#16181b" media="(prefers-color-scheme: dark)">
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/static/icon-192.png">
 <link rel="apple-touch-icon" href="/static/icon-192.png">
@@ -23,29 +23,42 @@
   <p>Run <code>./dash link</code> on the machine hosting the dashboard to see the key.</p>
 </form>
 
+<div id="mini" hidden></div>
+
 <div id="app" hidden>
+  <section id="side">
   <header>
     <h1>Claude Dash</h1>
     <span id="offline" role="status" hidden>Reconnecting…</span>
     <nav>
-      <select id="group" aria-label="Group runs">
-        <option value="status">Group by status</option>
-        <option value="machine">Group by machine</option>
-      </select>
-      <button id="new">New run</button>
-      <button id="alerts">Turn on alerts</button>
-      <button id="popout">Pop out</button>
+      <button id="new" class="quiet">New run</button>
+      <details id="options">
+        <summary class="quiet">Options</summary>
+        <div class="menu">
+          <label>Group by
+            <select id="group">
+              <option value="status">Status</option>
+              <option value="machine">Machine</option>
+            </select>
+          </label>
+          <button id="alerts" class="quiet">Turn on alerts</button>
+          <button id="popout" class="quiet">Open pop-out</button>
+          <label id="autorow" hidden><input id="auto" type="checkbox"> Pop out when I leave this page</label>
+        </div>
+      </details>
     </nav>
   </header>
+  <div id="list" aria-label="Runs"></div>
+  </section>
   <main>
-    <section id="list" aria-label="Runs"></section>
+    <p id="nothing">Choose a run to read it and reply</p>
     <aside id="panel" aria-label="Selected run" hidden>
       <div class="top">
         <div class="bar">
           <div class="grow"><h2 id="title"></h2></div>
-          <button id="stop">Stop</button>
-          <button id="dismiss">Remove</button>
-          <button id="back">Close</button>
+          <div class="tools"></div>
+          <button id="stop" class="quiet">Stop</button>
+          <button id="back" class="quiet">Close</button>
         </div>
         <p id="where" class="dim"></p>
         <details id="taskbox"><summary id="tasksum"></summary><ul id="tasks"></ul></details>
@@ -59,7 +72,7 @@
       <form id="reply">
         <div class="box">
           <textarea id="text" rows="1" aria-label="Reply" placeholder="Reply to Claude"></textarea>
-          <button class="primary">Send</button>
+          <button class="primary send" aria-label="Send">↑</button>
         </div>
         <p id="hint" class="dim"></p>
       </form>
@@ -75,7 +88,7 @@
     <datalist id="folders"></datalist>
     <label for="prompt">What should Claude do?</label>
     <textarea id="prompt" rows="5" required></textarea>
-    <div class="bar"><button type="button" id="cancel">Cancel</button><button class="primary">Start</button></div>
+    <div class="bar"><button type="button" id="cancel" class="plain">Cancel</button><button class="primary">Start</button></div>
   </form>
 </dialog>
 <div id="toast" role="alert" hidden></div>

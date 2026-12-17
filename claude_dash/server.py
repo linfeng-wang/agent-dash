@@ -16,7 +16,7 @@ from .runner import Runner
 from .runs import Runs
 
 STATIC = Path(__file__).parent / "static"
-PUBLIC = {"/", "/sw.js", "/manifest.json", "/api/login"}
+PUBLIC = {"/", "/window", "/sw.js", "/manifest.json", "/api/login"}
 log = logging.getLogger("claude-dash")
 
 
@@ -39,6 +39,9 @@ class Dashboard:
         self.runs = Runs(cfg)
         self.devices: list[dict] = []
         self.pages: set[asyncio.Event] = set()
+        self.windows: set[asyncio.Queue] = set()  # Mac pop-out windows
+        self.wanted: dict | None = None  # the run last clicked in one
+        self.opened = asyncio.Event()
         self.approvals = Approvals(self.runs, self.changed)
         self.runner = Runner(self.runs, self.approvals, cfg["host_name"], self.changed)
         self.unsaved = False
@@ -183,7 +186,8 @@ class Dashboard:
                     await asyncio.wait_for(page.wait(), 20)
                     page.clear()
                     data = {"here": self.cfg["host_name"], "runs": self.runs.view(),
-                            "muted": sorted(self.runs.muted)}
+                            "muted": sorted(self.runs.muted),
+                            "window": bool(self.windows), "wanted": self.wanted}
                     await response.write(f"data: {json.dumps(data)}\n\n".encode())
                     await asyncio.sleep(0.2)  # group bursts of changes
                 except asyncio.TimeoutError:
@@ -193,6 +197,52 @@ class Dashboard:
         finally:
             self.pages.discard(page)
         return response
+
+    async def window(self, request):
+        """Tells the Mac window when you arrive at and leave the dashboard page."""
+        # macOS holds back small pieces of other content types.
+        response = web.StreamResponse(headers={"Content-Type": "text/event-stream", "Cache-Control": "no-cache"})
+        await response.prepare(request)
+        events = asyncio.Queue()
+        self.windows.add(events)
+        self.changed()
+        try:
+            await response.write(b"\n")
+            while not self.closing:
+                try:
+                    event = await asyncio.wait_for(events.get(), 20)
+                except asyncio.TimeoutError:
+                    event = ""  # shows the window we are still here
+                await response.write(f"{event}\n".encode())
+        except ConnectionError:
+            pass
+        finally:
+            self.windows.discard(events)
+            self.changed()
+        return response
+
+    async def page(self, request):
+        event = (await request.json())["event"]
+        if event == "opened":
+            self.opened.set()
+        elif event in ("here", "left", "show"):
+            for events in self.windows:
+                events.put_nowait(event)
+        else:
+            raise Refused("Unknown event")
+        return web.json_response({"ok": True})
+
+    async def show(self, request):
+        """Shows a run on a dashboard page you can already see, if there is one."""
+        run = self._run(request)
+        self.opened.clear()
+        self.wanted = {"run": run["id"], "n": (self.wanted or {"n": 0})["n"] + 1}
+        self.changed()
+        try:
+            await asyncio.wait_for(self.opened.wait(), 0.8)
+        except asyncio.TimeoutError:
+            return web.json_response({"shown": False})
+        return web.json_response({"shown": True})
 
     def _run(self, request) -> dict:
         run = self.runs.runs.get(request.match_info["id"])
@@ -282,6 +332,7 @@ class Dashboard:
 
         app.add_routes([
             web.get("/", page("index.html")),
+            web.get("/window", page("index.html")),
             web.get("/sw.js", page("sw.js")),
             web.get("/manifest.json", page("manifest.json")),
             web.static("/static", STATIC),
@@ -297,6 +348,9 @@ class Dashboard:
             web.post("/api/runs/{id}/hide", self.hide),
             web.post("/api/runs/{id}/done", self.done),
             web.delete("/api/runs/{id}", self.dismiss),
+            web.post("/api/runs/{id}/show", self.show),
+            web.get("/api/window", self.window),
+            web.post("/api/page", self.page),
             web.get("/api/push", self.push_key),
             web.post("/api/push", self.subscribe),
             web.delete("/api/push", self.unsubscribe),
@@ -311,6 +365,8 @@ class Dashboard:
 
         async def close_pages(_app):
             self.closing = True  # open pages would otherwise hold up a restart
+            for events in self.windows:
+                events.put_nowait("")
             self.changed()
 
         app.cleanup_ctx.append(background)

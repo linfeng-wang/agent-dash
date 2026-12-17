@@ -282,6 +282,29 @@ async def test_turning_alerts_off_for_one_device(dash, monkeypatch):
     assert [d["endpoint"] for d in dash.devices] == ["https://push.example/phone"]
 
 
+async def test_the_mac_window_hears_about_the_page(dash):
+    assert (await dash.client.get("/api/window")).status == 401
+    window = await dash.client.get("/api/window", headers=dash.owner)
+    assert await window.content.readline() == b"\n" and dash.windows
+    for event in ("here", "left"):
+        assert (await dash.client.post("/api/page", json={"event": event}, headers=dash.owner)).status == 200
+        assert await window.content.readline() == f"{event}\n".encode()
+    assert (await dash.client.post("/api/page", json={"event": "x"}, headers=dash.owner)).status == 409
+    window.close()
+
+
+async def test_a_run_opens_on_a_page_you_can_see(dash):
+    await send(dash, "UserPromptSubmit", prompt="go")
+    asking = asyncio.create_task(dash.client.post(f"/api/runs/{SID}/show", json={}, headers=dash.owner))
+    while not dash.wanted:
+        await asyncio.sleep(0.01)
+    assert dash.wanted["run"] == SID
+    await dash.client.post("/api/page", json={"event": "opened"}, headers=dash.owner)
+    assert await (await asking).json() == {"shown": True}
+    r = await dash.client.post(f"/api/runs/{SID}/show", json={}, headers=dash.owner)
+    assert await r.json() == {"shown": False}
+
+
 async def test_hiding_a_run(dash):
     run = await send(dash, "UserPromptSubmit", prompt="go")
     r = await dash.client.post(f"/api/runs/{SID}/hide", json={"hidden": True}, headers=dash.owner)

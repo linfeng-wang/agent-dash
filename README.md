@@ -23,6 +23,7 @@ link it prints. Restart any Claude runs that were already open so they are inclu
 | `./dash logs` | Show recent log messages |
 | `./dash install` | Run again after updating or moving this folder |
 | `./dash install --port 4100` | Use another port |
+| `./dash window` | Choose which dashboard the Mac pop-out shows, such as one on a VM |
 | `./dash uninstall` | Remove the background service and hooks |
 
 ## On a VM
@@ -62,7 +63,7 @@ Needs iOS 16.4 or later and the `https` address above.
 
 1. Open the address in Safari, then Share > **Add to Home Screen**.
 2. Open Claude Dash from the home screen and paste the access key.
-3. Tap **Turn on alerts**. A test alert should arrive.
+3. Open **Options** and tap **Turn on alerts**. A test alert should arrive.
 
 Tap an alert to open that run, then approve or reply there.
 
@@ -81,13 +82,14 @@ laptop runs from the dashboard, but follow-up replies must be typed on the lapto
 
 - **tmux:** each run shows its session, window and pane. Replies are typed into that pane,
   but only if Claude is what the pane is showing.
-- **Alerts on or off:** the button at the top turns them on or off for the device you are using.
+- **Alerts on or off:** Options turns them on or off for the device you are using.
+- **Buttons:** point at a run to see Mute, Hide and Remove. On a phone, open the run first.
 - **Muting:** Mute turns alerts off for the whole tmux session, including future runs in
   a session with the same name. Outside tmux it mutes that one run. Muted runs stay on screen.
 - **Finished or waiting:** when Claude stops, the dashboard reads the end of its last message. If it
   asks you something, the run goes under "Needs you" with the question; otherwise it is "Finished".
   This can misjudge, so "Mark as done" clears a question that needs no answer.
-- **Grouping:** choose "Group by status" or "Group by machine" at the top. Click a heading to fold it.
+- **Grouping:** choose status or machine in Options. Click a heading to fold it.
 - **Hiding and removing:** Hide moves a run into a folded "Hidden" section; it still sends alerts
   unless you mute it. Remove takes a stopped run off the list until you next send it a prompt.
 - **Agents:** a run that uses several agents has a foldable list with a bar for each one. If it ends
@@ -96,9 +98,12 @@ laptop runs from the dashboard, but follow-up replies must be typed on the lapto
   because two programs must not write to one conversation.
 - **Progress** is Claude's own task list. Short runs often have none, so they show a
   moving bar that only means "working".
-- **Pop out** stays above other windows in Chrome and Edge. It keeps finished runs while their
-  session is open, and for 10 minutes after it closes. Hidden runs are left out. Point at a run to
-  hide or remove it.
+- **Pop-out:** on a Mac, a small window opens when you leave the dashboard page and stays above every
+  app until you close it. **Shrink** and **Expand** switch between one line per run and the full view; it
+  keeps the view and place you chose. Drag it by its top line. Click a run to open it on the dashboard.
+  To stop it opening by itself, use **Options** on the page.
+- **Pop-out on other systems:** Options > Open pop-out uses the browser's own floating window. It needs
+  Chrome or Edge, can't open by itself, and closes with the page.
 
 | Alert | When |
 |---|---|
@@ -133,6 +138,7 @@ dashboard is down, the hook gives up within a second and Claude carries on as no
 | `claude_dash/approvals.py` | Requests waiting for your answer |
 | `claude_dash/runner.py`, `tmux.py` | Starting runs and replying |
 | `claude_dash/server.py`, `push.py`, `static/` | Web server, alerts and the page |
+| `claude_dash/window.swift`, `window.py` | The Mac pop-out window, built on your Mac when you install |
 | `claude_dash/service.py` | Background service: launchd on Mac, systemd on Linux |
 
 Run the tests with `uv run pytest`. The tmux test runs only where tmux is installed.

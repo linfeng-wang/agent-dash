@@ -2,7 +2,9 @@
 const $ = (id) => document.getElementById(id);
 let state = { here: "", runs: [], muted: [] };
 let selected = null;   // id of the run shown in the side panel
-let floating = null;   // the pop-out window
+let floating = null;   // the browser's own pop-out, where the Mac window isn't installed
+const isWindow = location.pathname === "/window";   // this page is inside the Mac window
+const isPhone = /iPhone|iPad|Android/.test(navigator.userAgent);
 let stream = null;
 
 // Builds an element. Text is always set as text, so run output can't inject HTML.
@@ -16,6 +18,16 @@ function el(tag, props = {}, ...children) {
   node.append(...children.filter((c) => c !== null && c !== undefined));
   return node;
 }
+
+// Small choices remembered in this browser only.
+const prefs = {
+  get(name, fallback) {
+    try { return JSON.parse(localStorage.getItem(name)) ?? fallback; } catch { return fallback; }
+  },
+  set(name, value) {
+    try { localStorage.setItem(name, JSON.stringify(value)); } catch { /* private window */ }
+  },
+};
 
 function toast(text) {
   $("toast").textContent = text;
@@ -56,36 +68,56 @@ function timing(run) {
 
 function place(run) {
   const parts = [];
-  if (run.tmux) parts.push(`tmux: ${run.tmux.session} › ${run.tmux.window} ${run.tmux.window_name} › pane ${run.tmux.pane}`);
+  if (run.tmux) parts.push(`tmux ${run.tmux.session}, window ${run.tmux.window} ${run.tmux.window_name}, pane ${run.tmux.pane}`);
   if (run.host !== state.here) parts.push(`on ${run.host}`);
+  return parts.join(" · ");
+}
+
+// Just enough to tell runs with the same project name apart.
+function hint(run, mini) {
+  const parts = [];
+  if (run.tmux) parts.push(`${run.tmux.session}:${run.tmux.window}.${run.tmux.pane}`);
+  else if (state.runs.some((r) => r !== run && r.project === run.project)) parts.push(run.title);
+  if (run.host !== state.here && !mini) parts.push(run.host);   // the pop-out has machine headings
   return parts.join(" · ");
 }
 
 const isActive = (run) => ["running", "needs_you"].includes(run.status);
 const canDecide = (run) => run.request && run.request.id && !run.request.questions;
 
-// What is happening, in a few words.
-function stateText(run) {
-  if (run.quiet) return `Possibly stuck: ${run.activity}`;
-  if (run.status === "done" && run.activity.startsWith("Finished")) return `✓ ${run.activity}`;
-  return run.activity;
+const aboutAgents = (text) => /agents? working$|^Waiting for \d/.test(text);   // the agent list says this
+const isDone = (run) => run.status === "done" && run.activity.startsWith("Finished");
+
+// What is happening, in a few words. A finished run needs none.
+function stateLine(run) {
+  let text = run.activity;
+  if (canDecide(run)) {
+    // Always the whole command: you are about to approve it.
+    const { tool, detail } = run.request;
+    const verb = tool === "Bash" ? "Wants to run" : tool === "ExitPlanMode" ? "Has a plan" : `Wants to use ${tool}`;
+    return el("div", { className: "state" }, `${verb} `, el("code", {}, detail));
+  }
+  if (run.status === "waiting") text = run.question;
+  else if (run.quiet) text = `Possibly stuck: ${run.activity}`;
+  else if (isDone(run) || (Object.keys(run.agents).length && aboutAgents(text))) return null;
+  const tasks = Object.values(run.tasks);
+  return el("div", { className: "state" }, text,
+    tasks.length && isActive(run) ? el("span", { className: "count" }, `${doneOf(tasks)} of ${tasks.length}`) : null);
 }
 
-function muteButton(run) {
-  const what = run.tmux ? `tmux session ${run.tmux.session}` : "this run";
-  const label = `${run.muted ? "Turn on" : "Turn off"} alerts for ${what}`;
-  return el("button", { className: run.muted ? "quiet-button on" : "quiet-button", title: label, "aria-label": label,
-    onclick: () => api("/api/mute", { key: run.mute_key, muted: !run.muted }) }, run.muted ? "Muted" : "Mute");
+function tool(text, label, onclick, className = "") {
+  return el("button", { className: `quiet ${className}`, title: label, "aria-label": label, onclick }, text);
 }
 
 // Hiding folds a run away. Removing takes it off the list until its next prompt.
-function tidyButtons(run) {
-  return [
-    el("button", { className: "quiet-button", "aria-label": `${run.hidden ? "Show" : "Hide"} ${run.project}`,
-      onclick: () => api(`/api/runs/${run.id}/hide`, { hidden: !run.hidden }) }, run.hidden ? "Show" : "Hide"),
-    isActive(run) ? null : el("button", { className: "quiet-button", "aria-label": `Remove ${run.project}`,
-      onclick: () => remove(run.id) }, "Remove"),
-  ];
+function tools(run, withMute) {
+  const what = run.tmux ? `tmux session ${run.tmux.session}` : "this run";
+  return el("div", { className: "tools" },
+    withMute ? tool(run.muted ? "Unmute" : "Mute", `${run.muted ? "Turn on" : "Turn off"} alerts for ${what}`,
+      () => api("/api/mute", { key: run.mute_key, muted: !run.muted })) : null,
+    tool(run.hidden ? "Show" : "Hide", `${run.hidden ? "Show" : "Hide"} ${run.project}`,
+      () => api(`/api/runs/${run.id}/hide`, { hidden: !run.hidden })),
+    isActive(run) ? null : tool("Remove", `Remove ${run.project}`, () => remove(run.id)));
 }
 
 async function remove(id) {
@@ -100,24 +132,23 @@ function movingBar() {
   return bar;
 }
 
-function meter(value, max, label, text) {
-  return el("div", { className: "progress" }, el("progress", { max, value, "aria-label": label }),
-    el("span", { className: "count" }, text));
-}
-
 const doneOf = (tasks) => tasks.filter((t) => t.status === "completed").length;
+const meter = (value, max, label) => el("progress", { max, value, "aria-label": label });
 
 function progress(run) {
+  if (!isActive(run) && run.status !== "waiting") return null;
   const tasks = Object.values(run.tasks);
   if (tasks.length) {
-    return meter(doneOf(tasks), tasks.length, "Tasks done", `${doneOf(tasks)} of ${tasks.length} tasks`);
+    const done = doneOf(tasks);
+    return isActive(run) || done < tasks.length ? meter(done, tasks.length, `${done} of ${tasks.length} tasks done`) : null;
   }
+  if (!isActive(run)) return null;
   const agents = Object.values(run.agents);
   if (agents.length > 1) {
     const ended = agents.filter((a) => a.status !== "running").length;
-    return meter(ended, agents.length, "Agents done", `${ended} of ${agents.length} agents`);
+    return meter(ended, agents.length, `${ended} of ${agents.length} agents finished`);
   }
-  return isActive(run) ? el("div", { className: "progress" }, movingBar()) : null;
+  return movingBar();
 }
 
 // ---- agents working inside a run ---------------------------------------------
@@ -126,16 +157,11 @@ const unfolded = {};   // which agent lists you have opened or closed
 function agentLine(agent) {
   const tasks = Object.values(agent.tasks);
   const running = agent.status === "running";
-  const time = ago((agent.ended || Date.now() / 1000) - agent.started);
-  const bar = tasks.length
-    ? el("progress", { max: tasks.length, value: running ? doneOf(tasks) : tasks.length, "aria-label": "Tasks done" })
-    : running ? movingBar() : el("progress", { max: 1, value: 1, "aria-label": "Done" });
-  const count = tasks.length ? `${doneOf(tasks)} of ${tasks.length} tasks` : `${agent.steps} step${agent.steps === 1 ? "" : "s"}`;
-  return el("li", { className: `agent ${agent.status}` },
-    el("div", { className: "line" }, el("span", { className: "agent-name", title: agent.type }, agent.name),
-      el("span", { className: "count" }, `${count} · ${time}`)),
-    bar,
-    el("span", { className: "state" }, agent.status === "done" ? "✓ Finished" : agent.activity));
+  const bar = !running ? meter(1, 1, agent.status) : tasks.length ? meter(doneOf(tasks), tasks.length, "Tasks done") : movingBar();
+  const text = !running ? agent.status : tasks.length ? `${doneOf(tasks)} of ${tasks.length}` : "working";
+  return el("li", { className: `agent ${agent.status}`, title: agent.activity },
+    el("span", { className: "agent-name" }, agent.name), bar, el("span", { className: "count" }, text),
+    running ? el("span", { className: "doing" }, agent.activity) : null);
 }
 
 function agentList(run, where, startOpen) {
@@ -144,33 +170,28 @@ function agentList(run, where, startOpen) {
   const working = agents.filter((a) => a.status === "running").length;
   const key = `${where}/${run.id}`;
   const box = el("details", { className: "agents", open: unfolded[key] ?? startOpen },
-    el("summary", {}, `${agents.length} agent${agents.length > 1 ? "s" : ""}`,
-      el("span", { className: "dim" }, working ? `, ${working} working` : ", all finished")),
+    el("summary", {}, working && agents.length > 1 ? `${working} of ${agents.length} agents working`
+      : `${agents.length} agent${agents.length > 1 ? "s" : ""}${working ? " working" : ", all finished"}`),
     el("ul", {}, ...agents.map(agentLine)));
   box.addEventListener("toggle", () => { unfolded[key] = box.open; });
   return box;
 }
 
-// ---- one card per run ----------------------------------------------------------
-function row(run, open) {
-  const where = place(run);
-  return el("article", { className: `run ${run.status}${run.quiet ? " stuck" : ""}${run.id === selected ? " selected" : ""}` },
-    el("div", { className: "head" },
-      el("span", { className: "name" }, run.project),
-      el("span", { className: "time" }, timing(run)),
-      el("div", { className: "tools" }, muteButton(run), ...tidyButtons(run))),
+// ---- one row per run -----------------------------------------------------------
+const look = (run) => `${run.status}${run.quiet ? " stuck" : ""}${isDone(run) ? " finished" : ""}`;
+
+function row(run, open, mini = false) {
+  return el("article", { className: `run ${look(run)}${!mini && run.id === selected ? " selected" : ""}`,
+      title: [run.title, place(run)].filter(Boolean).join("\n") },
+    el("span", { className: "dot" }),
     el("button", { className: "open", onclick: () => open(run.id) },
-      el("span", { className: "title" }, run.title),
-      el("span", { className: "state" }, stateText(run)),
-      el("span", { className: "dim" }, [where, isActive(run) ? "" : run.open ? "session open" : "session closed"]
-        .filter(Boolean).join(" · "))),
+      el("span", { className: "name" }, run.project), el("span", { className: "hint" }, hint(run, mini))),
+    tools(run, !mini),
+    el("span", { className: "time" }, run.muted && !mini ? `Muted · ${timing(run)}` : timing(run)),
+    stateLine(run),
+    agentList(run, mini ? "mini" : "list", mini && Object.values(run.agents).some((a) => a.status === "running")),
     progress(run),
-    agentList(run, "list", isActive(run)),
-    canDecide(run) ? el("div", { className: "answer" }, el("pre", {}, run.request.detail), decide(run)) : null,
-    run.status === "waiting" ? el("div", { className: "answer" }, el("p", {}, run.question),
-      el("div", { className: "bar" },
-        el("button", { className: "primary", onclick: () => { open(run.id); $("text").focus(); } }, "Reply"),
-        markDone(run))) : null);
+    canDecide(run) ? decide(run) : null);
 }
 
 function markDone(run) {
@@ -179,32 +200,22 @@ function markDone(run) {
 
 // Why the run is not working right now, shown at the end of the chat.
 function outcome(run) {
-  if (run.status === "running") return [`${run.activity}…`];
+  if (run.status === "running") return aboutAgents(run.activity) ? [] : [`${run.activity}…`];
   if (run.status === "waiting") {
     return [el("b", {}, "Waiting for your decision"), el("p", {}, run.question), markDone(run)];
   }
   if (run.status === "done" && run.activity.startsWith("Finished")) {
-    return [`✓ ${run.activity}. Nothing is waiting on you.`];
+    return ["Finished. Nothing is waiting on you."];
   }
   return run.status === "needs_you" ? [] : [run.activity];
 }
 
 function decide(run) {
   const send = (allow) => api(`/api/runs/${run.id}/answer`, { request: run.request.id, allow });
-  return el("div", { className: "bar" },
+  return el("div", { className: "bar answer" },
     el("button", { className: "primary", onclick: () => send(true) }, "Approve"),
-    el("button", { onclick: () => send(false) }, "Deny"));
+    el("button", { className: "plain", onclick: () => send(false) }, "Deny"));
 }
-
-// Small choices remembered in this browser only.
-const prefs = {
-  get(name, fallback) {
-    try { return JSON.parse(localStorage.getItem(name)) ?? fallback; } catch { return fallback; }
-  },
-  set(name, value) {
-    try { localStorage.setItem(name, JSON.stringify(value)); } catch { /* private window */ }
-  },
-};
 
 const STATUS = [
   ["Needs you", (r) => ["needs_you", "waiting"].includes(r.status)],
@@ -247,42 +258,55 @@ function rows() {
   const byMachine = $("group").value === "machine";
   const hidden = state.runs.filter((r) => r.hidden);
   const out = groups(state.runs.filter((r) => !r.hidden)).map(([name, runs]) =>
-    section(name, byMachine ? counts(runs) : `(${runs.length})`, runs));
+    section(name, byMachine ? counts(runs) : "", runs));
   if (hidden.length) out.push(section("Hidden", counts(hidden), hidden, false));
   return out;
 }
 
 // ---- the pop-out: the same runs, only smaller ----------------------------------
 const RECENT = 10 * 60;
+const WIDTH = { expanded: 296, small: 196 };
+// The Mac window remembers the view itself and passes it in the address.
+let view = (isWindow ? new URLSearchParams(location.search).get("view") : prefs.get("view")) === "small" ? "small" : "expanded";
+const tellMac = (message) => window.webkit?.messageHandlers?.dash?.postMessage(message);
 
-function miniRow(run, open) {
-  return el("article", { className: `run ${run.status}${run.quiet ? " stuck" : ""}` },
-    el("button", { className: "open", title: [run.title, place(run)].filter(Boolean).join("\n"),
-      onclick: () => open(run.id) },
-      el("span", { className: "line" }, el("span", { className: "name" }, run.project),
-        el("span", { className: "time" }, timing(run))),
-      el("span", { className: "state" }, run.status === "waiting" ? run.question : stateText(run))),
-    progress(run),
-    agentList(run, "mini", false),
-    canDecide(run) ? el("div", { className: "answer" }, el("pre", {}, run.request.detail), decide(run)) : null,
-    el("div", { className: "tidy" }, ...tidyButtons(run)));
+function setView(next) {
+  view = next;
+  if (isWindow) tellMac({ view }); else prefs.set("view", view);
+  draw();
+  if (floating) {
+    const frame = floating.outerHeight - floating.innerHeight;
+    floating.resizeTo(WIDTH[view], Math.min(floating.document.querySelector(".mini").offsetHeight, 560) + frame);
+  }
 }
 
-function miniRows(open) {
+// One line: what it is, whether it needs you, and how far along.
+function smallRow(run, open) {
+  return el("button", { className: `line ${look(run)}`, title: [run.title, place(run)].filter(Boolean).join("\n"),
+    onclick: () => open(run.id) },
+    el("span", { className: "dot" }), el("span", { className: "name" }, run.project), progress(run) || el("span"));
+}
+
+function miniPage(open) {
   const shown = state.runs.filter((r) => !r.hidden);
   // Finished runs stay while their session is open, and for a while after it closes.
-  const current = shown.filter((r) => r.open || !r.turn_ended || Date.now() / 1000 - r.turn_ended < RECENT);
-  const out = [];
-  for (const [name, runs] of groups(current)) {
-    out.push(el("h3", {}, name), ...runs.map((run) => miniRow(run, open)));
-  }
-  const rest = [];
-  if (shown.length > current.length) rest.push(`${shown.length - current.length} closed earlier`);
-  const hidden = state.runs.filter((r) => r.hidden);
-  const waiting = hidden.filter(STATUS[0][1]).length;
-  if (hidden.length) rest.push(`${hidden.length} hidden${waiting ? `, ${waiting} needs you` : ""}`);
-  if (rest.length || !out.length) out.push(el("p", { className: "dim" }, rest.join(" · ") || "Nothing running"));
-  return out;
+  const current = shown.filter((r) => r.open || !r.turn_ended || Date.now() / 1000 - r.turn_ended < RECENT)
+    .sort((a, b) => order(a) - order(b));
+  const small = view === "small";
+  const draw = (run) => (small ? smallRow(run, open) : row(run, open, true));
+  const hosts = [...new Set(current.map((r) => r.host))].sort((a, b) => (b === state.here) - (a === state.here));
+  const list = hosts.length > 1
+    ? hosts.flatMap((host) => [el("h3", {}, host), ...current.filter((r) => r.host === host).map(draw)])
+    : current.map(draw);
+  const hidden = state.runs.filter((r) => r.hidden && STATUS[0][1](r)).length;
+  return el("div", { className: `mini ${view}` },
+    el("div", { className: "grip" }, small ? null : el("span", {}, "Claude Dash"), el("span", { className: "grow" }),
+      isWindow ? el("button", { className: "close", onclick: () => tellMac({ close: true }) }, "Close") : null,
+      el("button", { onclick: () => setView(small ? "expanded" : "small") }, small ? "Expand" : "Shrink")),
+    offline ? el("p", { className: "note" }, "Reconnecting…") : null,
+    ...list,
+    list.length ? null : el("p", { className: "note" }, "Nothing running"),
+    hidden ? el("p", { className: "note" }, `${hidden} hidden need${hidden > 1 ? "" : "s"} you`) : null);
 }
 
 function mutedSessions() {
@@ -360,6 +384,7 @@ function fitReply() {
 function drawPanel() {
   const run = state.runs.find((r) => r.id === selected);
   $("panel").hidden = !run;
+  $("nothing").hidden = Boolean(run);
   if (!run) { drawnRun = null; return; }
   const chat = $("chat");
   const switched = drawnRun !== run.id;
@@ -370,14 +395,15 @@ function drawPanel() {
     $("text").value = drafts[run.id] || "";
   }
   $("title").textContent = run.title;
-  $("where").textContent = [run.cwd, place(run)].filter(Boolean).join(" · ");
+  $("where").textContent = [run.project, place(run)].filter(Boolean).join(" · ");
+  $("where").title = run.cwd;
+  $("panel").querySelector(".tools")?.replaceWith(tools(run, true));
   $("stop").hidden = !(run.managed && ["running", "needs_you"].includes(run.status));
-  $("dismiss").hidden = isActive(run);
 
   const tasks = Object.values(run.tasks);
   const marks = { completed: "✓", in_progress: "▸", pending: "○" };
   $("taskbox").hidden = !tasks.length;
-  $("tasksum").textContent = `Tasks: ${tasks.filter((t) => t.status === "completed").length} of ${tasks.length} done`;
+  $("tasksum").textContent = `${doneOf(tasks)} of ${tasks.length} tasks done`;
   $("tasks").replaceChildren(...tasks.map((t) =>
     el("li", { className: t.status }, `${marks[t.status] || "○"} ${t.subject}`)));
 
@@ -386,8 +412,8 @@ function drawPanel() {
   const thread = `${run.id}/${run.thread.length}/${run.thread.at(-1)?.at}`;
   if (thread !== drawnThread) {
     drawnThread = thread;
-    $("thread").replaceChildren(...run.thread.map((m) => el("article", { className: `message ${m.who}` },
-      el("header", {}, m.who === "you" ? "You" : "Claude", el("time", {}, clock(m.at))),
+    $("thread").replaceChildren(...run.thread.map((m) => el("article", { className: `message ${m.who}`,
+        "aria-label": `${m.who === "you" ? "You" : "Claude"}, ${clock(m.at)}`, title: clock(m.at) },
       el("div", { className: "text" }, ...(m.who === "you" ? [m.text] : markdown(m.text))))));
   }
   drawRequest(run);
@@ -412,6 +438,7 @@ function select(id) {
 }
 
 function draw() {
+  if (isWindow) return drawWindow();
   $("list").replaceChildren(...rows(), ...mutedSessions());
   drawPanel();
   $("here").textContent = state.here;
@@ -421,20 +448,96 @@ function draw() {
   document.title = waiting ? `(${waiting}) Claude Dash` : "Claude Dash";
   if (floating) {
     floating.document.title = document.title;
-    floating.document.body.replaceChildren(...miniRows((id) => { select(id); window.focus(); }));
+    floating.document.body.replaceChildren(miniPage((id) => { select(id); window.focus(); }));
+  }
+  $("autorow").hidden = !state.window;
+  followWindow();
+}
+
+// ---- the Mac window --------------------------------------------------------
+let offline = false;
+let pointer = null;   // where the mouse is; the window isn't active, so macOS gives no hover
+
+function drawWindow() {
+  $("app").hidden = true;
+  $("login").hidden = true;
+  $("mini").hidden = false;
+  const top = $("mini").firstChild?.scrollTop;
+  $("mini").replaceChildren(miniPage((id) => tellMac({ open: id })));
+  $("mini").firstChild.scrollTop = top || 0;
+  pointAt(pointer);
+  tellMac({ width: WIDTH[view], height: $("mini").firstChild.scrollHeight });
+}
+
+// Called by the Mac window as the mouse moves over it.
+function pointAt(at) {
+  pointer = at;
+  document.querySelectorAll(".pointed").forEach((node) => node.classList.remove("pointed"));
+  if (!at) return;
+  document.body.classList.add("pointed");
+  document.elementFromPoint(at.x, at.y)?.closest(".run")?.classList.add("pointed");
+}
+
+// Tells the Mac window when you are on this page and when you leave it.
+let present = false;
+
+function tellWindow(event) {
+  if (!state.window || isPhone || isWindow) return;
+  fetch("/api/page", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ event }) }).catch(() => {});
+}
+
+function arrived() {
+  if (document.visibilityState !== "visible" || !document.hasFocus() || !prefs.get("autopop", true)) return;
+  present = true;
+  tellWindow("here");
+}
+
+function left() {
+  if (present) tellWindow("left");
+  present = false;
+}
+
+window.addEventListener("focus", arrived);
+window.addEventListener("pagehide", left);
+document.addEventListener("visibilitychange", () => (document.visibilityState === "visible" ? arrived() : left()));
+
+// Clicking a run in the Mac window shows it on this page if you can see this page.
+// Otherwise it opens a new tab, and an older tab opened that way closes itself.
+let seenOpen = null;
+let windowWasThere = false;
+
+function followWindow() {
+  if (state.window && !windowWasThere) arrived();
+  windowWasThere = state.window;
+  const wanted = state.wanted || { n: 0 };
+  const isNew = wanted.n && seenOpen !== null && wanted.n !== seenOpen;
+  seenOpen = wanted.n;
+  if (isNew && document.visibilityState === "visible" && !isPhone) {
+    tellWindow("opened");
+    select(wanted.run);
   }
 }
 
-// ---- floating window -------------------------------------------------------
+const tabs = "BroadcastChannel" in window ? new BroadcastChannel("claude-dash") : null;
+if (tabs && !isWindow) {
+  tabs.onmessage = () => {
+    if (sessionStorage.getItem("fromWindow") && document.visibilityState === "hidden" && !$("text").value) window.close();
+  };
+}
+
+// ---- the browser's own pop-out -----------------------------------------------
 async function popOut() {
+  if (state.window) return tellWindow("show");
   if (floating) return floating.close();
   // Just big enough for what is in it now; you can drag it to any size.
-  const ruler = el("div", { className: "mini ruler" }, ...miniRows(() => {}));
+  const ruler = el("div", { className: "ruler" }, miniPage(() => {}));
+  ruler.style.width = `${WIDTH[view]}px`;
   document.body.append(ruler);
-  const size = { width: 290, height: Math.min(Math.max(ruler.offsetHeight + 16, 64), 420) };
+  const size = { width: WIDTH[view], height: Math.min(Math.max(ruler.offsetHeight, 64), 560) };
   ruler.remove();
   if ("documentPictureInPicture" in window) {
-    floating = await documentPictureInPicture.requestWindow({ ...size, preferInitialWindowPlacement: true });
+    floating = await documentPictureInPicture.requestWindow({ ...size, disallowReturnToOpener: true });
   } else {
     floating = window.open("", "claude-dash", `popup,width=${size.width},height=${size.height}`);
     if (!floating) return toast("Your browser blocked the window");
@@ -445,9 +548,9 @@ async function popOut() {
   style.rel = "stylesheet";
   style.href = new URL("/static/style.css", location.href).href;
   page.head.append(style);
-  page.body.className = "mini";
+  page.body.className = "popped";
   $("popout").textContent = "Close pop-out";
-  floating.addEventListener("pagehide", () => { floating = null; $("popout").textContent = "Pop out"; });
+  floating.addEventListener("pagehide", () => { floating = null; $("popout").textContent = "Open pop-out"; });
   draw();
 }
 
@@ -514,6 +617,7 @@ async function setUpAlerts() {
 // ---- starting up -----------------------------------------------------------
 function showLogin() {
   stream?.close();
+  if (isWindow) return tellMac({ refused: true });
   $("app").hidden = true;
   $("login").hidden = false;
 }
@@ -524,11 +628,14 @@ function connect() {
   stream = new EventSource("/api/stream");
   stream.onmessage = (event) => {
     $("offline").hidden = true;
+    offline = false;
     state = JSON.parse(event.data);
     draw();
   };
   stream.onerror = async () => {
     $("offline").hidden = false;
+    offline = true;
+    if (isWindow) draw();
     if (stream.readyState === EventSource.CLOSED) {   // refused, so check why
       const check = await fetch("/api/push").catch(() => null);
       if (check && check.status === 401) showLogin();
@@ -538,15 +645,21 @@ function connect() {
 }
 
 async function signIn(token) {
-  if (await api("/api/login", { token })) { connect(); setUpAlerts(); }
+  if (!await api("/api/login", { token })) return;
+  connect();
+  if (!isWindow) setUpAlerts();
 }
 
 $("login").addEventListener("submit", (e) => { e.preventDefault(); signIn($("key").value.trim()); });
 $("back").onclick = () => select(null);
 $("stop").onclick = () => api(`/api/runs/${selected}/stop`, {});
-$("dismiss").onclick = () => remove(selected);
 $("group").value = prefs.get("group", "status");
 $("group").onchange = () => { prefs.set("group", $("group").value); draw(); };
+$("auto").checked = prefs.get("autopop", true);
+$("auto").onchange = () => prefs.set("autopop", $("auto").checked);
+// The menu closes when you click elsewhere or press Escape.
+document.addEventListener("click", (e) => { if (!$("options").contains(e.target)) $("options").open = false; });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("options").open = false; });
 $("popout").onclick = () => popOut().catch((e) => toast(`Could not pop out: ${e.message}`));
 $("new").onclick = () => $("start").showModal();
 $("cancel").onclick = () => $("start").close();
@@ -576,18 +689,27 @@ $("text").addEventListener("keydown", (e) => {
     $("reply").requestSubmit();
   }
 });
-setInterval(() => { if (!$("app").hidden && !document.activeElement?.closest(".run")) draw(); }, 15000);
+window.addEventListener("hashchange", () => {
+  const run = new URLSearchParams(location.hash.slice(1)).get("run");
+  if (run) select(run);
+});
+setInterval(() => { if ((isWindow || !$("app").hidden) && !document.activeElement?.closest(".run")) draw(); }, 15000);
 
 (async () => {
   // "./dash link" puts the key after the #, which browsers never send over the network.
   const link = new URLSearchParams(location.hash.slice(1));
   selected = link.get("run");
+  if (link.get("from") === "window") {
+    sessionStorage.setItem("fromWindow", "1");
+    history.replaceState(null, "", `/#run=${selected}`);
+    tabs?.postMessage("replaced");
+  }
   if (link.get("key")) {
-    history.replaceState(null, "", "/");
+    history.replaceState(null, "", location.pathname + location.search);
     return signIn(link.get("key"));
   }
   const check = await fetch("/api/push").catch(() => null);
   if (check && check.status === 401) return showLogin();
   connect();
-  setUpAlerts();
+  if (!isWindow) setUpAlerts();
 })();
