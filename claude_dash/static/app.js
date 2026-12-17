@@ -74,11 +74,17 @@ function place(run) {
   return parts.join(" · ");
 }
 
-// Where it is, next to its name.
+// Its place in tmux comes first, so a long name never cuts it off.
+function nameOf(run) {
+  const at = run.tmux;
+  return el("span", { className: "name" },
+    at ? el("span", { className: "at" }, el("span", {}, at.session), `:${at.window}.${at.pane}`) : null, run.name);
+}
+
+// The folder, next to its name.
 function hint(run) {
   const parts = [];
-  if (run.tmux) parts.push(`${run.tmux.session}:${run.tmux.window}.${run.tmux.pane}`);
-  else if (run.name !== run.project) parts.push(run.project);
+  if (run.name !== run.project) parts.push(run.project);
   if (run.host !== state.here) parts.push(run.host);
   return parts.join(" · ");
 }
@@ -191,7 +197,7 @@ function row(run, open, mini = false) {
       title: about(run) },
     el("span", { className: "dot" }),
     el("button", { className: "open", onclick: () => open(run.id) },
-      el("span", { className: "name" }, run.name), mini ? null : el("span", { className: "hint" }, hint(run))),
+      nameOf(run), mini ? null : el("span", { className: "hint" }, hint(run))),
     tools(run, !mini),
     el("span", { className: "time" }, run.muted && !mini ? `Muted · ${timing(run)}` : timing(run)),
     stateLine(run),
@@ -271,7 +277,7 @@ function rows() {
 
 // ---- the pop-out: the same runs, only smaller ----------------------------------
 const RECENT = 10 * 60;
-const WIDTH = { expanded: 296, small: 230 };
+const WIDTH = { expanded: 296, small: 250 };
 // The Mac window remembers the view itself and passes it in the address.
 let view = (isWindow ? new URLSearchParams(location.search).get("view") : prefs.get("view")) === "small" ? "small" : "expanded";
 const tellMac = (message) => window.webkit?.messageHandlers?.dash?.postMessage(message);
@@ -290,7 +296,7 @@ function setView(next) {
 function smallRow(run, open) {
   return el("button", { className: `line ${look(run)}`, title: about(run),
     onclick: () => open(run.id) },
-    el("span", { className: "dot" }), el("span", { className: "name" }, run.name), progress(run) || el("span"));
+    el("span", { className: "dot" }), nameOf(run), progress(run) || el("span"));
 }
 
 function miniPage(open) {

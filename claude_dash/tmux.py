@@ -24,6 +24,22 @@ async def _output(*command: str, stdin: str | None = None) -> str | None:
     return out.decode(errors="replace").strip() if process.returncode == 0 else None
 
 
+async def panes(socket: str) -> dict[str, dict]:
+    """Every pane of one tmux server as it is now: {pane id: where it is}."""
+    if not shutil.which("tmux"):
+        return {}
+    command = ("tmux", *(("-S", socket) if socket else ()), "list-panes", "-a", "-F")
+    try:
+        async with asyncio.timeout(5):
+            places = await _output(*command, "#{pane_id}:#{session_name}:#{window_index}.#{pane_index}:#{window_name}")
+            titles = await _output(*command, "#{pane_id}:#{?automatic-rename,0,1}:#{host}:#{pane_title}")
+    except TimeoutError:
+        return {}
+    title_of = dict(line.split(":", 1) for line in (titles or "").splitlines() if ":" in line)
+    found = (parse(line, socket, title_of.get(line.split(":")[0], "")) for line in (places or "").splitlines())
+    return {pane["pane_id"]: pane for pane in found if pane}
+
+
 async def claude_is_in_pane(where: dict, pid: int) -> bool:
     """True only if that Claude process is what the pane is showing right now.
 

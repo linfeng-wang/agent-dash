@@ -99,7 +99,7 @@ laptop runs from the dashboard, but follow-up replies must be typed on the lapto
 - **Names:** a run in tmux is called what its pane is called. Any other run has the name on its tab.
   Until there is one, you see the folder name. Claude sets both from what you are working on, and
   typing `/rename` in Claude Code changes it.
-- **tmux:** each run shows its session, window and pane. Replies are typed into that pane,
+- **tmux:** the number before a name is its session, window and pane: `0:2.1` is session 0, window 2, pane 1. Replies are typed into that pane,
   but only if Claude is what the pane is showing.
 - **Alerts on or off:** Options turns them on or off for the device you are using.
 - **Buttons:** point at a run to see Mute, Hide and Remove. On a phone, open the run first.

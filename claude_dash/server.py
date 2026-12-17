@@ -25,17 +25,25 @@ log = logging.getLogger("claude-dash")
 
 
 def live_sessions() -> dict[str, dict]:
-    """Claude Code sessions open on this machine: {session id: {pid, status}}."""
-    found = {}
+    """Claude Code sessions open on this machine: {session id: {pid, status, name, pane, background}}."""
+    found, jobs, shown_in = {}, {}, {}
     for path in (config.CLAUDE_HOME / "sessions").glob("*.json"):
         try:
             data = json.loads(path.read_text())
             os.kill(data["pid"], 0)
             # A "derived" name is only a placeholder, made from the folder.
             name = data.get("name") if data.get("nameSource") != "derived" else ""
-            found[data["sessionId"]] = {"pid": data["pid"], "status": data.get("status"), "name": name or ""}
+            found[data["sessionId"]] = {"pid": data["pid"], "status": data.get("status"), "name": name or "",
+                                        "pane": data.get("tmux"), "background": data.get("kind") == "bg"}
+            if data.get("jobId"):
+                jobs[data["jobId"]] = data["sessionId"]
+            if data.get("parkedJobId"):
+                shown_in[data["parkedJobId"]] = data.get("tmux")
         except (OSError, ValueError, KeyError, TypeError):
             continue  # finished, or a format we don't know
+    # A background session isn't in tmux itself, but the Claude that shows it may be.
+    for job, session in jobs.items():
+        found[session]["pane"] = shown_in.get(job)
     return found
 
 
@@ -80,6 +88,7 @@ class Dashboard:
                 before = json.dumps(self.runs.view())
                 live = live_sessions()
                 await asyncio.to_thread(self.name_tabs, live)
+                await self.follow_panes(live)
                 due = self.runs.tick(live, self.cfg["host_name"])
                 if json.dumps(self.runs.view()) != before:
                     self.changed()
@@ -95,6 +104,25 @@ class Dashboard:
             if run["host"] == self.cfg["host_name"]:
                 title = self.tabs.title(run["id"], live.get(run["id"], {}).get("name", ""))
                 run["tab"] = title or run["tab"]
+
+    async def follow_panes(self, live: dict[str, dict]) -> None:
+        """Keep each run's place in tmux right as windows are moved, closed or renamed."""
+        here = [r for r in self.runs.runs.values()
+                if r["host"] == self.cfg["host_name"] and r["id"] in live and not r["managed"]]
+        servers: dict[str, dict] = {}
+        for run in here:
+            session = live[run["id"]]
+            if session["background"] and not session["pane"]:
+                run["tmux"] = None  # no pane shows it any more
+                continue
+            # Claude writes "session:@window.%pane".
+            pane_id = "%" + session["pane"].rpartition("%")[2] if session["pane"] else (run["tmux"] or {}).get("pane_id")
+            if not pane_id:
+                continue
+            socket = (run["tmux"] or {}).get("socket", "")  # "" is the usual tmux server
+            if socket not in servers:
+                servers[socket] = await tmux.panes(socket)
+            run["tmux"] = servers[socket].get(pane_id) or run["tmux"]
 
     async def alert(self, body: dict) -> None:
         sent_to = list(self.devices)

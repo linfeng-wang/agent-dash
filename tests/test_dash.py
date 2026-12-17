@@ -610,3 +610,32 @@ async def test_an_alert_a_phone_can_read(cfg, aiohttp_server):
     assert await push.send_all(cfg, [device], body) == [device]
     got["status"] = 410  # the phone has turned alerts off
     assert await push.send_all(cfg, [device], body) == []
+
+
+async def test_following_runs_around_tmux(dash, cfg, tmp_path, monkeypatch):
+    fake = tmp_path / "bin/tmux"
+    fake.parent.mkdir()
+    fake.write_text("#!/bin/sh\ncase \"$*\" in *pane_title*) printf '%%1:0:vm:Fix: it\\n%%2:0:vm:Plots\\n';; "
+                    "*) printf '%%1:0:4.0:a: b\\n%%2:0:1.1:claude\\n';; esac\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake.parent}:{os.environ['PATH']}")
+    sessions = config.CLAUDE_HOME / "sessions"
+    sessions.mkdir(parents=True)
+    def session(name, **fields):
+        (sessions / f"{name}.json").write_text(json.dumps({"pid": os.getpid(), "status": "busy", **fields}))
+    at = lambda: run["tmux"] and (run["tmux"]["window"], run["tmux"]["pane"], run["tmux"]["title"])
+
+    # Its window moved from 2 to 4 since the last event.
+    run = await send(dash, "UserPromptSubmit", prompt="go", headers={"X-Dash-Tmux": "%1:0:2.0:x", "X-Dash-Socket": "/s"})
+    session("own", sessionId=SID, kind="interactive", tmux="0:@1.%1")
+    await dash.follow_panes(server.live_sessions())
+    assert at() == (4, 0, "Fix: it") and run["tmux"]["socket"] == "/s"
+
+    # A background run has the place of the Claude that shows it, until that closes.
+    session("own", sessionId=SID, kind="bg", jobId="job")
+    session("viewer", sessionId="other", kind="interactive", tmux="0:@1.%2", parkedJobId="job")
+    await dash.follow_panes(server.live_sessions())
+    assert at() == (1, 1, "Plots")
+    (sessions / "viewer.json").unlink()
+    await dash.follow_panes(server.live_sessions())
+    assert run["tmux"] is None
