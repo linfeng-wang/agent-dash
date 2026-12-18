@@ -656,3 +656,32 @@ async def test_following_runs_around_tmux(dash, cfg, tmp_path, monkeypatch):
     (sessions / "viewer.json").unlink()
     await dash.follow_panes(server.live_sessions())
     assert run["tmux"] is None
+
+
+def test_quitting_and_opening_the_window(cfg, monkeypatch, capsys):
+    from claude_dash import service, window
+    jobs = []
+    monkeypatch.setattr(service, "MAC", True)
+    monkeypatch.setattr(window, "_build", lambda: True)
+    monkeypatch.setattr(service, "start_job", lambda label, _settings: jobs.append("start"))
+    monkeypatch.setattr(service, "stop_job", lambda label: jobs.append("stop"))
+    action = lambda name: window.command(type("Args", (), {"action": name}))
+    action("quit")
+    window.install(config.load())  # what ./dash install does: it must stay closed
+    assert jobs == ["stop"] and config.load()["window_off"]
+    action("open")
+    assert jobs == ["stop", "start"] and not config.load()["window_off"]
+
+
+def test_the_command_for_any_folder(tmp_path, monkeypatch):
+    from claude_dash import shortcut
+    monkeypatch.setattr(shortcut, "COMMAND", tmp_path / "bin/claude-dash")
+    shortcut.install()
+    out = subprocess.run([shortcut.COMMAND, "--help"], capture_output=True, text=True, cwd=tmp_path).stdout
+    assert "quit" in out and "run" in out
+    shortcut.uninstall()
+    assert not shortcut.COMMAND.exists()
+    shortcut.COMMAND.write_text("someone else's")  # never replaced or removed
+    shortcut.install()
+    shortcut.uninstall()
+    assert shortcut.COMMAND.read_text() == "someone else's"

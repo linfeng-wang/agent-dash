@@ -17,6 +17,8 @@ It starts the dashboard in the background, starts it again after a reboot, and a
 hooks to `~/.claude/settings.json` (your old file is backed up next to it). Open the
 link it prints. Restart any Claude runs that were already open so they are included.
 
+After installing, `claude-dash` works from any folder and does the same as `./dash`.
+
 | Command | What it does |
 |---|---|
 | `./dash link` | Show the address and access key |
@@ -26,6 +28,10 @@ link it prints. Restart any Claude runs that were already open so they are inclu
 | `./dash phone` | Sign in on your phone |
 | `./dash phone --off` | Sign out every phone and stop sharing |
 | `./dash new-key` | Replace the access key and sign out every device |
+| `claude-dash run` | Start the dashboard if it is stopped, and open it |
+| `claude-dash quit` | Stop the dashboard and the pop-out window. They stay off, also after a restart |
+| `./dash window quit` | Quit only the Mac pop-out window. It stays closed until you open it |
+| `./dash window open` | Open the Mac pop-out window again |
 | `./dash window` | Choose which dashboard the Mac pop-out shows, such as one on a VM |
 | `./dash uninstall` | Remove the background service and hooks |
 

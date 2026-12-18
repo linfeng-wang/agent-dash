@@ -39,8 +39,8 @@ def _build() -> bool:
 
 def install(cfg: dict) -> None:
     """Start the window. It shows this Mac's dashboard unless you chose another."""
-    if not service.MAC:
-        return
+    if not service.MAC or cfg.get("window_off"):
+        return  # not a Mac, or you quit it with ./dash window quit
     chosen = json.loads(TARGET.read_text()) if TARGET.exists() else {"mine": True}
     if chosen.get("mine"):
         chosen = {"url": f"http://localhost:{cfg['port']}", "key": cfg["token"], "mine": True}
@@ -56,13 +56,27 @@ def uninstall() -> None:
         service.stop_job(LABEL)
 
 
-def choose(_args) -> None:
+def command(args) -> None:
     if not service.MAC:
         sys.exit("The pop-out window is for Macs. Run this on your Mac.")
+    cfg = config.load()
+    if args.action == "choose":
+        return choose(cfg)
+    cfg["window_off"] = args.action == "quit"
+    config.save(cfg)
+    if args.action == "quit":
+        uninstall()
+        print("The pop-out window is closed, and stays closed until you run ./dash window open.")
+    else:
+        install(cfg)
+        print("The pop-out window is open. If you closed it with its Close button, it shows again\n"
+              "when you leave the dashboard page, or from Options > Open pop-out.")
+
+
+def choose(cfg: dict) -> None:
     print("Paste the link of the dashboard to show, as printed by ./dash link.\n"
           "For a VM, use the port on this Mac, such as 4001. Leave it empty for this Mac's own dashboard.")
     link = getpass.getpass("Link (hidden as you type): ").strip()
-    cfg = config.load()
     if link:
         url, _, key = link.partition("/#key=")
         if not key or not url.startswith(("http://", "https://")):
@@ -77,5 +91,7 @@ def choose(_args) -> None:
         config.write_private(TARGET, json.dumps({"url": url, "key": key}))
     else:
         TARGET.unlink(missing_ok=True)
+    cfg["window_off"] = False
+    config.save(cfg)
     install(cfg)
     print("The pop-out window now shows that dashboard.")

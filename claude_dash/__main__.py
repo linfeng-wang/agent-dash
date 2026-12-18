@@ -1,11 +1,12 @@
 import argparse
 import shutil
+import subprocess
 import sys
 import time
 import urllib.error
 import urllib.request
 
-from . import config, hooks, phones, service, window
+from . import config, hooks, phones, service, shortcut, window
 
 
 def answers(url: str, report_token: str) -> bool:
@@ -60,6 +61,7 @@ def install(args) -> None:
                  "Try ./dash install --port 4100, or see ./dash logs")
     added(hooks.install(url, cfg["report_token"], cfg["host_name"]))
     window.install(cfg)
+    shortcut.install()
     print("The dashboard is running, and will start by itself from now on.")
     link(cfg)
 
@@ -83,10 +85,31 @@ def connect(args) -> None:
     added(backup)
 
 
+def run(args) -> None:
+    cfg = config.load()
+    url = f"http://localhost:{cfg['port']}"
+    if answers(f"http://127.0.0.1:{cfg['port']}", cfg["report_token"]):
+        print(f"The dashboard is already running at {url}")
+        window.install(cfg)  # in case only the window had stopped
+    else:
+        args.port = None
+        install(args)
+    if service.MAC:
+        subprocess.run(["open", url])
+
+
+def stop(_args) -> None:
+    service.uninstall()
+    window.uninstall()
+    print("The dashboard and the pop-out window are stopped. Your Claude runs carry on, untracked.\n"
+          "Run claude-dash run to start them again.")
+
+
 def uninstall(_args) -> None:
     backup = hooks.uninstall()
     service.uninstall()
     window.uninstall()
+    shortcut.uninstall()
     print("Removed the background service and the Claude Code hooks.")
     if backup:
         print(f"Your previous Claude settings were saved as {backup}")
@@ -109,8 +132,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="./dash")
     commands = parser.add_subparsers(required=True, metavar="command")
 
-    def add(name, run, text):
-        command = commands.add_parser(name, help=text)
+    def add(name, run, text, **more):
+        command = commands.add_parser(name, help=text, **more)
         command.set_defaults(run=run)
         return command
 
@@ -124,7 +147,11 @@ def main() -> None:
     add("phone", phones.command, "sign in on a phone").add_argument(
         "--off", action="store_true", help="sign out every phone and close the way in")
     add("new-key", phones.new_key, "replace the access key and sign out every device")
-    add("window", window.choose, "choose which dashboard the Mac pop-out window shows")
+    add("run", run, "start the dashboard if it is stopped, and open it", aliases=["start"])
+    add("quit", stop, "stop the dashboard and the pop-out window until you run it again", aliases=["stop"])
+    add("window", window.command, "the Mac pop-out window: open it, quit it, or choose its dashboard").add_argument(
+        "action", nargs="?", choices=["open", "quit", "choose"], default="choose",
+        help="open or quit the window; with nothing, choose which dashboard it shows")
     add("logs", lambda _a: service.show_logs(), "show recent log messages")
     add("uninstall", uninstall, "remove the service and hooks")
     add("serve", serve, "run the dashboard in this terminal (used by the service)")
