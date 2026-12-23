@@ -86,7 +86,7 @@ class Dashboard:
         while True:
             try:
                 before = json.dumps(self.runs.view())
-                live = live_sessions()
+                live = self.live()
                 await asyncio.to_thread(self.name_tabs, live)
                 await self.follow_panes(live)
                 due = self.runs.tick(live, self.cfg["host_name"])
@@ -99,10 +99,24 @@ class Dashboard:
                 log.exception("check failed")
             await asyncio.sleep(2)
 
+    def live(self) -> dict[str, dict]:
+        """Every Claude Code and Codex session open on this machine."""
+        found = live_sessions()
+        for run in self.runs.runs.values():
+            if run["agent"] == "codex" and run["host"] == self.cfg["host_name"] and run["pid"]:
+                try:
+                    os.kill(run["pid"], 0)
+                except OSError:
+                    continue  # that Codex has closed
+                found[run["id"]] = {"pid": run["pid"], "status": None, "name": "",
+                                    "pane": None, "background": False}
+        return found
+
     def name_tabs(self, live: dict[str, dict]) -> None:
         for run in list(self.runs.runs.values()):
             if run["host"] == self.cfg["host_name"]:
-                title = self.tabs.title(run["id"], live.get(run["id"], {}).get("name", ""))
+                title = (self.tabs.codex(run["id"]) if run["agent"] == "codex" else
+                         self.tabs.title(run["id"], live.get(run["id"], {}).get("name", "")))
                 run["tab"] = title or run["tab"]
 
     async def follow_panes(self, live: dict[str, dict]) -> None:
@@ -199,8 +213,11 @@ class Dashboard:
         # Header bytes that aren't plain text arrive as surrogates; undo that.
         where, title = (request.headers.get(name, "").encode(errors="surrogateescape").decode(errors="replace")
                         for name in ("X-Dash-Tmux", "X-Dash-Title"))
+        agent = "codex" if request.headers.get("X-Dash-Agent") == "codex" else "claude"
+        pid = request.headers.get("X-Dash-Pid", "")
         self.runs.event(event, request.headers.get("X-Dash-Host", ""), tmux.parse(
-            where, request.headers.get("X-Dash-Socket", ""), title))
+            where, request.headers.get("X-Dash-Socket", ""), title),
+            agent, int(pid) if pid.isdigit() else None)
 
     async def ask(self, request):
         """A permission prompt from any run. Holds the hook until you answer."""
@@ -330,7 +347,7 @@ class Dashboard:
         prompt = data["prompt"].strip()
         if not prompt:
             raise Refused("Type a reply first")
-        pid = live_sessions().get(run["id"], {}).get("pid")
+        pid = self.live().get(run["id"], {}).get("pid")
         return web.json_response({"id": await self.runner.reply(run, prompt, pid)})
 
     async def answer(self, request):

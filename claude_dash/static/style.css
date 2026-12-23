@@ -88,6 +88,8 @@ header nav { display: flex; gap: 20px; margin-left: auto; }
 .run > .open:focus-visible::after { outline: 2px solid var(--ink); outline-offset: -3px; border-radius: 8px; }
 .name { flex: 0 1 auto; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .finished .name, .idle .name { font-weight: 500; color: var(--mid); }
+.by { margin-right: 6px; font-size: .82em; font-weight: 400; color: var(--dim); }
+.by.codex { color: var(--codex, #2f9e8f); }
 .at { margin-right: 7px; font-weight: 400; color: var(--dim); font-variant-numeric: tabular-nums; }
 .at span { display: inline-block; max-width: 9ch; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 .hint { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }

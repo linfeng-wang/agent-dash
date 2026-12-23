@@ -19,6 +19,7 @@ def cfg(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "CONFIG", tmp_path / "dash/config.json")
     monkeypatch.setattr(config, "STATE", tmp_path / "dash/state.json")
     monkeypatch.setattr(config, "CLAUDE_HOME", tmp_path / "claude")
+    monkeypatch.setattr(config, "CODEX_HOME", tmp_path / "codex")
     return config.load()
 
 
@@ -198,7 +199,6 @@ async def test_answering_a_permission_prompt(dash, allow):
 
 
 async def test_the_real_hook_script(dash, cfg, tmp_path, monkeypatch):
-    monkeypatch.setattr(hooks, "SETTINGS", tmp_path / "s.json")
     monkeypatch.setattr(hooks, "SCRIPT", tmp_path / "dash/hook.sh")
     hooks.install(str(dash.client.make_url("")).rstrip("/"), cfg["report_token"], cfg["host_name"])
     # A stand-in tmux, to check the pane is looked up and reported.
@@ -404,11 +404,10 @@ def test_hooks_leave_other_settings_alone(cfg, tmp_path, monkeypatch):
     settings.parent.mkdir()
     before = {"model": "x", "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "say done"}]}]}}
     settings.write_text(json.dumps(before))
-    monkeypatch.setattr(hooks, "SETTINGS", settings)
     monkeypatch.setattr(hooks, "SCRIPT", tmp_path / "dash/hook.sh")
-    backup = hooks.install("http://127.0.0.1:1", "key", "vm")
+    (backup,) = hooks.install("http://127.0.0.1:1", "key", "vm")
     assert json.loads(backup.read_text()) == before
-    assert hooks.install("http://127.0.0.1:1", "key", "vm") is None  # running it twice adds nothing
+    assert hooks.install("http://127.0.0.1:1", "key", "vm") == []  # running it twice adds nothing
     after = json.loads(settings.read_text())
     assert len(after["hooks"]["Stop"]) == 2 and after["model"] == "x"
     hooks.uninstall()
@@ -416,7 +415,6 @@ def test_hooks_leave_other_settings_alone(cfg, tmp_path, monkeypatch):
 
 
 def test_hook_script_is_harmless_when_the_dashboard_is_down(cfg, tmp_path, monkeypatch):
-    monkeypatch.setattr(hooks, "SETTINGS", tmp_path / "s.json")
     monkeypatch.setattr(hooks, "SCRIPT", tmp_path / "dash/hook.sh")
     hooks.install("http://127.0.0.1:1", "key", "vm")
     for mode in ([], ["always"], []):
@@ -685,3 +683,115 @@ def test_the_command_for_any_folder(tmp_path, monkeypatch):
     shortcut.install()
     shortcut.uninstall()
     assert shortcut.COMMAND.read_text() == "someone else's"
+
+
+CODEX = {"X-Dash-Agent": "codex"}
+
+
+async def test_a_codex_run(dash, cfg, tmp_path):
+    """Codex sends the same events as Claude, and says which process it is."""
+    here = cfg["host_name"]
+    mine = {**CODEX, "X-Dash-Pid": str(os.getpid())}
+    run = await send(dash, "UserPromptSubmit", mine, prompt="Fix the tests", turn_id="t1")
+    assert (run["agent"], run["pid"], dash.runs.view()[0]["agent"]) == ("codex", os.getpid(), "codex")
+    assert dash.live()[SID]["pid"] == os.getpid()  # open, as its process is alive
+
+    await send(dash, "PreToolUse", mine, tool_name="update_plan", tool_input={"plan": [
+        {"step": "Find the bug", "status": "completed"}, {"step": "Fix it", "status": "in_progress"}]})
+    await send(dash, "PostToolUse", mine, tool_name="update_plan", tool_input={"plan": [
+        {"step": "Find the bug", "status": "completed"}, {"step": "Fix it", "status": "in_progress"}]})
+    assert [t["subject"] for t in run["tasks"].values()] == ["Find the bug", "Fix it"]
+    patch = "*** Begin Patch\n*** Update File: src/app.py\n@@\n-a\n+b\n*** Add File: notes.md\n+x\n*** End Patch"
+    await send(dash, "PreToolUse", mine, tool_name="apply_patch", tool_input={"command": patch})
+    assert run["activity"] == "Editing app.py and 1 more"
+
+    # A permission prompt is shown, but only the terminal can answer it.
+    await send(dash, "PreToolUse", mine, tool_name="Bash", tool_input={"command": "git push"})
+    await send(dash, "PermissionRequest", mine, tool_name="Bash", tool_input={"command": "git push"})
+    assert (run["status"], run["request"]["id"], run["request"]["detail"]) == ("needs_you", None, "git push")
+    await send(dash, "PostToolUse", mine, tool_name="Bash", tool_input={"command": "git push"})
+    assert (run["status"], run["request"]) == ("running", None)
+    await send(dash, "PermissionRequest", mine, tool_name="Bash", tool_input={"command": "rm x"})
+    await send(dash, "PreToolUse", mine, tool_name="Bash", tool_input={"command": "ls"})  # denied, and it moved on
+    assert (run["status"], run["request"], run["activity"]) == ("running", None, "ls")
+
+    await send(dash, "Stop", mine, last_assistant_message="All fixed")
+    assert (run["status"], run["thread"][-1]["text"]) == ("done", "All fixed")
+    await send(dash, "UserPromptSubmit", mine, prompt="more")
+    await send(dash, "Interrupt", mine)
+    assert (run["status"], run["activity"]) == ("done", "Interrupted")
+
+    # Its name comes from Codex's own list of sessions; the pane title drops the folder.
+    (tmp_path / "codex").mkdir()
+    (tmp_path / "codex/session_index.jsonl").write_text(
+        json.dumps({"id": SID, "thread_name": "Old"}) + "\n" + json.dumps({"id": SID, "thread_name": "Fix tests"}) + "\n")
+    dash.name_tabs(dash.live())
+    assert dash.runs.view()[0]["name"] == "Fix tests"
+    run["tmux"] = tmux.parse("%1:0:5.0:node", "", "0:vm:\u2827 Add plugin | finance")
+    assert dash.runs.view()[0]["name"] == "Add plugin"
+
+    # A Codex that goes away without a word is noticed, as with Claude.
+    await send(dash, "UserPromptSubmit", mine, prompt="again")
+    run["pid"] = 2 ** 22 + 12345  # no such process
+    assert SID not in dash.live()
+    assert [k for _, k in dash.runs.tick(dash.live(), here)] == ["failed"]
+    assert (run["open"], run["pid"]) == (False, None)
+
+
+async def test_replying_to_codex(dash, cfg, tmp_path, monkeypatch):
+    work = tmp_path / "work"
+    work.mkdir()
+    event = {"session_id": SID, "cwd": str(work), "hook_event_name": "UserPromptSubmit", "prompt": "go"}
+    mine = {**dash.reporter, **CODEX, "X-Dash-Pid": str(os.getpid())}
+    await dash.client.post("/api/event", json=event, headers=mine)
+    await dash.client.post("/api/event", json={**event, "hook_event_name": "Stop"}, headers=mine)
+    run = dash.runs.runs[SID]
+
+    async def reply(text):
+        r = await dash.client.post(f"/api/runs/{SID}/reply", json={"prompt": text}, headers=dash.owner)
+        return r.status, await r.json()
+
+    # Open, but not in a tmux pane we can type into.
+    status, body = await reply("carry on")
+    assert status == 409 and "outside tmux" in body["error"]
+
+    # Open in tmux: typed into the pane.
+    typed = []
+    run["tmux"] = tmux.parse("%1:0:5.0:node", "", "")
+    monkeypatch.setattr(tmux, "claude_is_in_pane", lambda where, pid: asyncio.sleep(0, True))
+    monkeypatch.setattr(tmux, "type_into", lambda where, text: asyncio.sleep(0, typed.append(text) or True))
+    assert (await reply("carry on"))[0] == 200 and typed == ["carry on"]
+
+    # Closed: the same conversation carries on through codex exec.
+    fake = tmp_path / "bin/codex"
+    fake.parent.mkdir()
+    fake.write_text(f"#!/bin/sh\necho \"$*\" > '{tmp_path}/args'\ncat > '{tmp_path}/prompt'\npwd > '{tmp_path}/where'\necho Done that\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake.parent}:{os.environ['PATH']}")
+    run["pid"], run["open"] = None, False
+    assert (await reply("and the docs"))[0] == 200
+    assert (run["status"], run["managed"], run["thread"][-1]["text"]) == ("running", True, "and the docs")
+    await dash.runner.jobs[SID]
+    assert (tmp_path / "args").read_text().split() == ["exec", "resume", "--skip-git-repo-check", SID, "-"]
+    assert (tmp_path / "prompt").read_text() == "and the docs"
+    assert Path((tmp_path / "where").read_text().strip()).resolve() == work.resolve()
+    assert (run["status"], run["managed"], run["thread"][-1]["text"]) == ("done", False, "Done that")
+
+
+def test_codex_hooks(cfg, tmp_path, monkeypatch):
+    monkeypatch.setattr(hooks, "SCRIPT", tmp_path / "dash/hook.sh")
+    codex = tmp_path / "codex/hooks.json"
+    hooks.install("http://127.0.0.1:1", "key", "vm")
+    assert not codex.exists()  # Codex isn't used on this machine
+    codex.parent.mkdir()
+    before = {"hooks": {"SessionStart": [{"matcher": "startup", "hooks": [{"type": "command", "command": "echo hi"}]}]}}
+    codex.write_text(json.dumps(before))
+    (backup,) = hooks.install("http://127.0.0.1:1", "key", "vm")
+    assert json.loads(backup.read_text()) == before
+    after = json.loads(codex.read_text())["hooks"]
+    assert len(after["SessionStart"]) == 2 and after["SessionStart"][0] == before["hooks"]["SessionStart"][0]
+    ours = after["PermissionRequest"][0]["hooks"][0]
+    assert ours["command"].endswith("hook.sh' codex always") and ours["timeout"] == 5  # reported, never held
+    assert after["SessionEnd"][0]["hooks"][0]["timeout"] == 3
+    hooks.uninstall()
+    assert json.loads(codex.read_text()) == before

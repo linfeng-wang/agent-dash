@@ -100,6 +100,17 @@ On the VM, run `./dash link --report`. On the laptop, use the address and report
 The report key can only send updates; it cannot start Claude. You can approve and answer
 laptop runs from the dashboard, but follow-up replies must be typed on the laptop.
 
+## Codex
+
+Codex runs show up beside Claude's, each row marked `claude` or `codex`. After `./dash install`,
+type `/hooks` in Codex once and approve the new hooks; Codex ignores them until you do.
+
+- **Replying** types into the run's tmux pane. A Codex session that is closed carries on
+  through `codex exec`. One that is open outside tmux can only be answered in its own terminal.
+- **Permission prompts** are shown and alert you, but are answered in the terminal: Codex
+  holds back its own prompt while a hook waits, so the dashboard never makes it wait.
+- **New run** on the dashboard always starts Claude.
+
 ## Using it
 
 - **Names:** a run in tmux is called what its pane is called. Any other run has the name on its tab.

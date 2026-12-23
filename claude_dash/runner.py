@@ -1,4 +1,7 @@
-"""Runs Claude from the dashboard, so you can reply, approve and deny there."""
+"""Runs Claude from the dashboard, so you can reply, approve and deny there.
+
+Replies to Codex are typed into its tmux pane, or continue a closed session with codex exec.
+"""
 import asyncio
 import logging
 import shutil
@@ -21,6 +24,7 @@ class Runner:
         self.here, self.changed = here, changed
         self.clients: dict[str, ClaudeSDKClient] = {}
         self.jobs: dict[str, asyncio.Task] = {}
+        self.codex: dict[str, asyncio.subprocess.Process] = {}
 
     def start(self, cwd: str, prompt: str) -> str:
         folder = Path(cwd).expanduser()
@@ -38,9 +42,11 @@ class Runner:
         if run["host"] != self.here:
             raise Refused(f"This run lives on {run['host']}, so reply there")
         if run["id"] in self.jobs or run["status"] in ("running", "needs_you"):
-            raise Refused("Claude is still working on this run")
+            raise Refused(f"{run['agent'].capitalize()} is still working on this run")
         if not Path(run["cwd"]).is_dir():
             raise Refused(f"The folder {run['cwd']} no longer exists")
+        if run["agent"] == "codex":
+            return await self._reply_to_codex(run, prompt, pid)
         if pid is None:
             self._launch(run["id"], run["cwd"], prompt, resume=run["id"])
             return run["id"]
@@ -57,6 +63,52 @@ class Runner:
         self._launch(copy_id, run["cwd"], prompt, resume=run["id"],
                      session_id=copy_id, fork_session=True)
         return copy_id
+
+    async def _reply_to_codex(self, run: dict, prompt: str, pid: int | None) -> str:
+        if pid is None:  # closed: carry the same conversation on without a terminal
+            if not shutil.which("codex"):
+                raise Refused("Codex is not installed where the dashboard can find it")
+            run["managed"] = True
+            self.runs.begin_turn(run, prompt)
+            self.jobs[run["id"]] = asyncio.create_task(self._work_codex(run, prompt))
+            self.changed()
+        elif run["tmux"] and await tmux.claude_is_in_pane(run["tmux"], pid):
+            if not await tmux.type_into(run["tmux"], prompt):
+                raise Refused("Could not type into the tmux pane")
+        else:
+            raise Refused("This Codex run is open outside tmux, so reply in its own terminal")
+        return run["id"]
+
+    async def _work_codex(self, run: dict, prompt: str) -> None:
+        """codex exec reports its progress through the same hooks as any other Codex."""
+        try:
+            process = self.codex[run["id"]] = await asyncio.create_subprocess_exec(
+                "codex", "exec", "resume", "--skip-git-repo-check", run["id"], "-", cwd=run["cwd"],
+                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE)
+            answer, errors = await process.communicate(prompt.encode())
+            # Until you approve our hooks in Codex they stay silent, so take its answer from here.
+            if run["thread"] and run["thread"][-1]["who"] == "you":
+                self.runs._say(run, "claude", answer.decode(errors="replace").strip())
+            if process.returncode and run["status"] in ("running", "needs_you"):
+                last = (errors.decode(errors="replace").strip().splitlines() or ["no reason given"])[-1]
+                self.runs.fail(run, "Could not run Codex: " + one_line(last))
+        except asyncio.CancelledError:
+            self.runs.fail(run, "Stopped: the dashboard shut down")
+            raise
+        except Exception as error:
+            log.exception("run %s failed", run["id"])
+            self.runs.fail(run, "Could not run Codex: " + one_line(error))
+        finally:
+            process = self.codex.pop(run["id"], None)
+            if process and process.returncode is None:
+                process.terminate()
+            self.jobs.pop(run["id"], None)
+            run["managed"], run["open"], run["request"], run["pid"] = False, False, None, None
+            if run["status"] in ("running", "needs_you"):
+                self.runs._set(run, "done", "Finished")
+                run["alert"] = None
+            self.changed()
 
     def _launch(self, run_id: str, cwd: str, prompt: str, **options) -> None:
         run = self.runs.get(run_id, self.here, cwd)
@@ -106,6 +158,9 @@ class Runner:
 
     async def stop(self, run: dict) -> None:
         client = self.clients.get(run["id"])
+        if run["id"] in self.codex:
+            self.codex[run["id"]].terminate()
+            return
         if not client:
             raise Refused("Only runs started from the dashboard can be stopped here")
         self.approvals.deny_all(run, "The user stopped the run.")

@@ -66,10 +66,12 @@ def install(args) -> None:
     link(cfg)
 
 
-def added(backup) -> None:
+def added(backups) -> None:
     print("Claude Code will report its runs. Restart runs that are already open to include them.")
-    if backup:
-        print(f"Your old Claude settings were saved as {backup}")
+    if config.CODEX_HOME.is_dir():
+        print("Codex will report its runs too, once you approve the new hooks: type /hooks in Codex.")
+    for backup in backups:
+        print(f"Your old settings were saved as {backup}")
 
 
 def connect(args) -> None:
@@ -80,9 +82,9 @@ def connect(args) -> None:
         sys.exit(f"Could not reach a dashboard at {url} with that report key")
     # Point the hooks at the other dashboard first. If that fails, this machine keeps
     # the service it already had, instead of losing both.
-    backup = hooks.install(url, args.report_key, config.load()["host_name"])
+    backups = hooks.install(url, args.report_key, config.load()["host_name"])
     service.uninstall()
-    added(backup)
+    added(backups)
 
 
 def run(args) -> None:
@@ -106,13 +108,13 @@ def stop(_args) -> None:
 
 
 def uninstall(_args) -> None:
-    backup = hooks.uninstall()
+    backups = hooks.uninstall()
     service.uninstall()
     window.uninstall()
     shortcut.uninstall()
-    print("Removed the background service and the Claude Code hooks.")
-    if backup:
-        print(f"Your previous Claude settings were saved as {backup}")
+    print("Removed the background service and the Claude Code and Codex hooks.")
+    for backup in backups:
+        print(f"Your previous settings were saved as {backup}")
     print(f"Run history and keys are still in {config.HOME}; delete that folder to remove them.")
 
 

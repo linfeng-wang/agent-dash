@@ -1,10 +1,16 @@
 #!/bin/sh
-# Sends one Claude Code event to the dashboard. Must never slow down or break
-# Claude, so it gives up quickly and always succeeds.
+# Sends one Claude Code or Codex event to the dashboard. Must never slow down or
+# break them, so it gives up quickly and always succeeds.
+#   hook.sh codex … the event comes from Codex
 #   hook.sh         frequent events; skipped for a minute after a failure
 #   hook.sh always  events that matter most (a turn starting or ending)
 #   hook.sh ask     a permission prompt; waits for an answer from the dashboard,
 #                   while the normal prompt in the terminal keeps working
+agent=claude
+if [ "$1" = codex ]; then
+  agent=codex
+  shift
+fi
 dir=$(dirname "$0")
 down="$dir/unreachable"
 . "$dir/target"   # sets DASH_URL
@@ -25,7 +31,8 @@ if [ -n "$TMUX_PANE" ]; then
 fi
 
 mode=$1
-set -- -K "$dir/curl.conf" -H "X-Dash-Tmux: $where" -H "X-Dash-Title: $title" -H "X-Dash-Socket: ${TMUX%%,*}" \
+# Codex runs this script itself, so our parent is the Codex process.
+set -- -K "$dir/curl.conf" -H "X-Dash-Agent: $agent" -H "X-Dash-Pid: $PPID" -H "X-Dash-Tmux: $where" -H "X-Dash-Title: $title" -H "X-Dash-Socket: ${TMUX%%,*}" \
   --data-binary @-
 
 if [ "$mode" = ask ]; then

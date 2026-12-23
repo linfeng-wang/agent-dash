@@ -7,7 +7,7 @@ from . import config
 # Claude puts a small moving symbol in front of the title while it works.
 SYMBOL = re.compile(r"^[\u2800-\u28ff\u2720-\u274b\u25d0-\u25d3\u00b7\u2217\u23fa*]+\s*")
 # Titles that say nothing about the work: a shell's "me@host: ~/code", a path, a program.
-PLAIN = re.compile(r"\S+@\S+(:.*)?|[~/].*|-?(zsh|bash|fish|sh|tmux|node|python[\d.]*|claude( code)?)|[\d.]+", re.I)
+PLAIN = re.compile(r"\S+@\S+(:.*)?|[~/].*|-?(zsh|bash|fish|sh|tmux|node|python[\d.]*|claude( code)?|codex)|[\d.]+", re.I)
 
 
 def useful(title: str, host: str = "") -> str:
@@ -19,15 +19,18 @@ def useful(title: str, host: str = "") -> str:
 
 def of(run: dict) -> str:
     tmux = run["tmux"] or {}
-    return (useful(tmux.get("title", ""), tmux.get("host", ""))
+    # Codex ends its pane title with the folder: "Fix the tests | finance".
+    title = tmux.get("title", "").removesuffix(f" | {run['project']}")
+    return (useful(title, tmux.get("host", ""))
             or (tmux.get("named") and tmux["window_name"])  # a window you named yourself
             or run["tab"] or run["project"])
 
 
 class Tabs:
-    """Reads tab titles from Claude Code's own files on this machine."""
+    """Reads tab titles from Claude Code's and Codex's own files on this machine."""
 
     def __init__(self):
+        self.codex_read, self.codex_names = None, {}
         self.read: dict[str, int] = {}  # run id -> how much of its transcript has been read
         self.found: dict[str, dict] = {}
 
@@ -54,3 +57,18 @@ class Tabs:
             except (OSError, ValueError, AttributeError):
                 continue
         return titles.get("custom-title") or titles.get("ai-title") or ""  # yours wins
+
+    def codex(self, run_id: str) -> str:
+        """The name Codex gave this session, from its list of sessions."""
+        path = config.CODEX_HOME / "session_index.jsonl"
+        try:
+            changed = path.stat().st_mtime_ns
+            if changed != self.codex_read:
+                names = {}
+                for line in path.read_text(errors="replace").splitlines():
+                    entry = json.loads(line)
+                    names[entry["id"]] = str(entry.get("thread_name") or "")  # the last one wins
+                self.codex_read, self.codex_names = changed, names
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        return self.codex_names.get(run_id, "")

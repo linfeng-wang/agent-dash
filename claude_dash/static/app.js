@@ -74,10 +74,11 @@ function place(run) {
   return parts.join(" · ");
 }
 
-// Its place in tmux comes first, so a long name never cuts it off.
+// Which program it is and its place in tmux come first, so a long name never cuts them off.
 function nameOf(run) {
   const at = run.tmux;
   return el("span", { className: "name" },
+    el("span", { className: `by ${run.agent}` }, run.agent),
     at ? el("span", { className: "at" }, el("span", {}, at.session), `:${at.window}.${at.pane}`) : null, run.name);
 }
 
@@ -92,6 +93,7 @@ function hint(run) {
 // This machine goes by the name you gave it in Options.
 const machine = (host) => (host === state.here ? state.name || host : host) || "Unknown machine";
 
+const agentName = (run) => (run.agent === "codex" ? "Codex" : "Claude");
 const isActive = (run) => ["running", "needs_you"].includes(run.status);
 const canDecide = (run) => run.request && run.request.id && !run.request.questions;
 
@@ -189,7 +191,7 @@ function agentList(run, where, startOpen) {
 
 // ---- one row per run -----------------------------------------------------------
 // Shown when you point at a run, as a long name may be cut short.
-const about = (run) => [run.name, `Started with: ${run.title}`, run.cwd, place(run)].filter(Boolean).join("\n");
+const about = (run) => [`${agentName(run)}: ${run.name}`, `Started with: ${run.title}`, run.cwd, place(run)].filter(Boolean).join("\n");
 const look = (run) => `${run.status}${run.quiet ? " stuck" : ""}${isDone(run) ? " finished" : ""}`;
 
 function row(run, open, mini = false) {
@@ -406,6 +408,7 @@ function drawPanel() {
     drawnRun = run.id;
     $("text").value = drafts[run.id] || "";
   }
+  $("text").placeholder = `Reply to ${agentName(run)}`;
   $("title").textContent = run.name;
   $("where").textContent = [run.project, place(run)].filter(Boolean).join(" · ");
   $("where").title = run.cwd;
@@ -425,7 +428,7 @@ function drawPanel() {
   if (thread !== drawnThread) {
     drawnThread = thread;
     $("thread").replaceChildren(...run.thread.map((m) => el("article", { className: `message ${m.who}`,
-        "aria-label": `${m.who === "you" ? "You" : "Claude"}, ${clock(m.at)}`, title: clock(m.at) },
+        "aria-label": `${m.who === "you" ? "You" : agentName(run)}, ${clock(m.at)}`, title: clock(m.at) },
       el("div", { className: "text" }, ...(m.who === "you" ? [m.text] : markdown(m.text))))));
   }
   drawRequest(run);

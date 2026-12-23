@@ -1,4 +1,4 @@
-"""Turns Claude Code hook events into the list of runs the page shows."""
+"""Turns Claude Code and Codex hook events into the list of runs the page shows."""
 import json
 import re
 import time
@@ -26,6 +26,15 @@ def one_line(text, limit=140) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
+def _patch(args: dict) -> str:
+    """Codex edits files with one patch, which names each file it touches."""
+    files = re.findall(r"^\*\*\* (?:Add|Update|Delete) File: (.+)$", str(args.get("command") or ""), re.M)
+    if not files:
+        return "Editing files"
+    more = f" and {len(files) - 1} more" if len(files) > 1 else ""
+    return f"Editing {Path(files[0].strip()).name}{more}"
+
+
 def describe(tool: str, args: dict) -> str:
     """A short, human description of a tool call."""
     args = args if isinstance(args, dict) else {}
@@ -45,6 +54,8 @@ def describe(tool: str, args: dict) -> str:
         "TaskCreate": "Planning tasks",
         "TaskUpdate": "Updating tasks",
         "TodoWrite": "Updating tasks",
+        "update_plan": "Updating tasks",
+        "apply_patch": _patch(args),
         **QUESTION_TOOLS,
     }
     return one_line(known.get(tool) or f"Using {tool}")
@@ -52,7 +63,7 @@ def describe(tool: str, args: dict) -> str:
 
 def detail(tool: str, args: dict) -> str:
     """Exactly what you would be approving."""
-    if tool == "Bash" and isinstance(args, dict):
+    if tool in ("Bash", "apply_patch") and isinstance(args, dict):
         return clip(args.get("command"))
     return clip(json.dumps(args, indent=2, ensure_ascii=False))
 
@@ -79,7 +90,8 @@ class Runs:
         for run in runs.values():
             # These may be missing if an older version saved the run.
             for name, value in (("hidden", False), ("question", ""), ("wrapped_up", False),
-                                ("tab", ""), ("agents", {}), ("agent_names", []), ("agents_left", False)):
+                                ("tab", ""), ("agents", {}), ("agent_names", []), ("agents_left", False),
+                                ("agent", "claude")):
                 run.setdefault(name, value)
             # Runs started from the dashboard cannot outlive it.
             if run["managed"]:
@@ -89,11 +101,11 @@ class Runs:
                     self._set(run, "failed", "Interrupted: the dashboard restarted")
 
     # ---- helpers ----------------------------------------------------------
-    def get(self, run_id: str, host: str = "", cwd: str = "") -> dict:
+    def get(self, run_id: str, host: str = "", cwd: str = "", agent: str = "claude") -> dict:
         if run_id not in self.runs:
             now = time.time()
             self.runs[run_id] = {
-                "id": run_id, "host": host, "cwd": cwd,
+                "id": run_id, "host": host, "cwd": cwd, "agent": agent,
                 "project": Path(cwd).name or cwd or "unknown", "tab": "", "title": "",
                 "status": "idle", "activity": "", "tasks": {}, "thread": [],
                 "request": None, "managed": False, "open": True, "quiet": False,
@@ -155,15 +167,18 @@ class Runs:
         self._alert(run, "failed")
 
     # ---- hook events ------------------------------------------------------
-    def event(self, e: dict, host: str, tmux: dict | None = None) -> None:
+    def event(self, e: dict, host: str, tmux: dict | None = None,
+              agent: str = "claude", pid: int | None = None) -> None:
         run_id, name = e.get("session_id"), e.get("hook_event_name")
         if not run_id or not name:
             return
         # A closed run that was dismissed should not come back as an empty row.
         if name == "SessionEnd" and run_id not in self.runs:
             return
-        run = self.get(run_id, host, e.get("cwd") or "")
+        run = self.get(run_id, host, e.get("cwd") or "", agent)
         run["tmux"] = tmux or run["tmux"]
+        if run["agent"] == "codex" and pid and name != "SessionEnd":
+            run["pid"] = pid  # Codex keeps no list of open sessions, so its hook says who it is
         from_subagent = bool(e.get("agent_id"))
         handler = getattr(self, "_on_" + name.lower(), None)
         if not handler:
@@ -189,6 +204,8 @@ class Runs:
     def _on_pretooluse(self, run, e):
         run["tool_seen"] = True
         tool, args = e.get("tool_name") or "", e.get("tool_input") or {}
+        if run["request"] and run["request"].get("passive"):
+            self.answered(run)  # it has moved on, so the prompt was answered in the terminal
         if tool in ("Agent", "Task"):
             # The agent's own events carry an id but not this name.
             run["agent_names"].append([args.get("subagent_type") or "general-purpose",
@@ -224,9 +241,24 @@ class Runs:
 
     _on_posttoolusefailure = _on_posttooluse
 
+    def _on_permissionrequest(self, run, e):
+        """Codex only. Claude's prompts come through approvals.py, which can answer them."""
+        tool, args = e.get("tool_name") or "", e.get("tool_input") or {}
+        self.ask(run, {"id": None, "tool": tool, "summary": describe(tool, args), "passive": True,
+                       "detail": detail(tool, args), "questions": None})
+
+    def _on_interrupt(self, run, e):
+        if run["status"] in ("running", "needs_you"):
+            self._stop_agents(run)
+            run["request"], run["alert"] = None, None
+            self._set(run, "done", "Interrupted")
+
     def _track_tasks(self, owner, tool, args, response):
         tasks = owner["tasks"]
-        if tool == "TodoWrite":
+        if tool == "update_plan":  # Codex
+            owner["tasks"] = {str(i): {"subject": t.get("step", ""), "status": t.get("status")}
+                              for i, t in enumerate(args.get("plan") or []) if isinstance(t, dict)}
+        elif tool == "TodoWrite":
             owner["tasks"] = {str(i): {"subject": t.get("content", ""), "status": t.get("status")}
                             for i, t in enumerate(args.get("todos") or [])}
         elif tool == "TaskCreate" and isinstance(response, dict):

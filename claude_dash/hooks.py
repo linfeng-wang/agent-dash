@@ -1,4 +1,4 @@
-"""Adds our hooks to Claude Code's settings, leaving everything else alone."""
+"""Adds our hooks to Claude Code's and Codex's settings, leaving everything else alone."""
 import json
 import shutil
 import time
@@ -6,7 +6,6 @@ from pathlib import Path
 
 from . import config
 
-SETTINGS = config.CLAUDE_HOME / "settings.json"
 SCRIPT = config.HOME / "hook.sh"
 EVENTS = {
     "SessionStart": "always", "UserPromptSubmit": "always", "Stop": "always",
@@ -15,10 +14,25 @@ EVENTS = {
     "PreToolUse": "", "PostToolUse": "", "PostToolUseFailure": "", "Notification": "",
     "PermissionRequest": "ask",
 }
+# Codex shows its own prompt only after a hook has ended, so its permission
+# requests are reported and never held.
+CODEX_EVENTS = {
+    "SessionStart": "always", "UserPromptSubmit": "always", "Stop": "always", "SessionEnd": "always",
+    "SubagentStart": "always", "SubagentStop": "always",
+    "PreToolUse": "", "PostToolUse": "", "PermissionRequest": "always",
+}
 
 
-def _read() -> dict:
-    return json.loads(SETTINGS.read_text()) if SETTINGS.exists() else {}
+def files() -> list[tuple[Path, dict, str]]:
+    """Each settings file, its events, and what goes before the mode in the command."""
+    found = [(config.CLAUDE_HOME / "settings.json", EVENTS, "")]
+    if config.CODEX_HOME.is_dir():  # only if Codex is used on this machine
+        found.append((config.CODEX_HOME / "hooks.json", CODEX_EVENTS, "codex "))
+    return found
+
+
+def _read(path: Path) -> dict:
+    return json.loads(path.read_text()) if path.exists() else {}
 
 
 def _without_ours(settings: dict) -> dict:
@@ -35,20 +49,21 @@ def _without_ours(settings: dict) -> dict:
     return {**settings, "hooks": hooks} if hooks else settings
 
 
-def _write(settings: dict) -> Path | None:
+def _write(path: Path, settings: dict) -> Path | None:
     """Save the settings, keeping a dated backup of the old ones."""
-    if settings == _read():
+    if settings == _read(path):
         return None
     backup = None
-    if SETTINGS.exists():
-        backup = SETTINGS.with_name(f"settings.json.backup-{time.strftime('%Y%m%d-%H%M%S')}")
-        shutil.copy2(SETTINGS, backup)
-    # resolve(): settings.json may be a link into a dotfiles folder
-    config.write_private(SETTINGS.resolve(), json.dumps(settings, indent=2) + "\n")
+    if path.exists():
+        backup = path.with_name(f"{path.name}.backup-{time.strftime('%Y%m%d-%H%M%S')}")
+        shutil.copy2(path, backup)
+    # resolve(): the file may be a link into a dotfiles folder
+    config.write_private(path.resolve(), json.dumps(settings, indent=2) + "\n")
     return backup
 
 
-def install(url: str, report_token: str, host_name: str) -> Path | None:
+def install(url: str, report_token: str, host_name: str) -> list[Path]:
+    """Returns the backups made of the settings that changed."""
     config.write_private(config.HOME / "target", f"DASH_URL='{url}'\n")
     config.write_private(config.HOME / "curl.conf", "\n".join([
         "silent", "fail", "connect-timeout = 1", "max-time = 3", 'noproxy = "*"',
@@ -59,14 +74,19 @@ def install(url: str, report_token: str, host_name: str) -> Path | None:
     SCRIPT.chmod(0o700)
     (config.HOME / "unreachable").unlink(missing_ok=True)
 
-    settings = _without_ours(_read())
-    hooks = settings.setdefault("hooks", {})
-    for event, mode in EVENTS.items():
-        hooks.setdefault(event, []).append({"hooks": [{
-            "type": "command", "command": f"'{SCRIPT}' {mode}".strip(),
-            "timeout": 86400 if mode == "ask" else 5}]})
-    return _write(settings)
+    backups = []
+    for path, events, agent in files():
+        settings = _without_ours(_read(path))
+        hooks = settings.setdefault("hooks", {})
+        for event, mode in events.items():
+            # Codex allows its SessionEnd hook three seconds at most.
+            limit = 86400 if mode == "ask" else 3 if agent and event == "SessionEnd" else 5
+            hooks.setdefault(event, []).append({"hooks": [{
+                "type": "command", "command": f"'{SCRIPT}' {agent}{mode}".strip(), "timeout": limit}]})
+        backups.append(_write(path, settings))
+    return [b for b in backups if b]
 
 
-def uninstall() -> Path | None:
-    return _write(_without_ours(_read()))
+def uninstall() -> list[Path]:
+    backups = [_write(path, _without_ours(_read(path))) for path, _events, _agent in files()]
+    return [b for b in backups if b]

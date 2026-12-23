@@ -10,6 +10,7 @@ HOME = Path(os.environ.get("CLAUDE_DASH_HOME", Path.home() / ".config" / "claude
 CONFIG = HOME / "config.json"
 STATE = HOME / "state.json"
 CLAUDE_HOME = Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude"))
+CODEX_HOME = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
 
 DEFAULTS = {
     "port": 4000,
