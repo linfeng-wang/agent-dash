@@ -240,6 +240,9 @@ type `/hooks` in Codex once and approve the new hooks; Codex ignores them until 
   Left on "Model" or "Effort", nothing changes. For a Claude open in tmux the dashboard types `/model` or
   `/effort` into the pane, which also makes that choice Claude's default for new sessions. The model names
   for Claude are `claude_models` in `~/.config/claude-dash/config.json`; Codex's come from Codex itself.
+- **Equations:** LaTeX in an answer is drawn as an equation: `\( … \)` and `$ … $` inside a line,
+  `\[ … \]` and `$$ … $$` set out by themselves, and a `latex` or `math` code block. A price such
+  as `$5` is left alone. What KaTeX cannot read stays as text. Point at an equation to see its LaTeX.
 - **Diagrams:** a `mermaid` code block in an answer is drawn as a picture, with blue boxes, amber
   decisions and notes, and green start and end points. Runs started from the dashboard
   are told to use one for any diagram; in a terminal run, ask for "a mermaid diagram". Diagrams drawn
@@ -332,6 +335,7 @@ dashboard is down, the hook gives up within a second and Claude carries on as no
 | `claude_dash/runner.py`, `tmux.py` | Starting runs and replying |
 | `claude_dash/models.py` | The models and effort levels offered |
 | `claude_dash/usage.py`, `status.sh` | Plan allowance and context use, read from the agents' own files |
+| `claude_dash/static/vendor/katex/` | KaTeX 0.19.4 (MIT) and its fonts, which draw equations. Loaded only when an answer has one |
 | `claude_dash/static/vendor/mermaid.min.js` | Mermaid 13.0.0 (MIT), which draws diagrams. Loaded only when an answer has one |
 | `claude_dash/server.py`, `push.py`, `static/` | Web server, alerts and the page |
 | `claude_dash/window.swift`, `window.py` | The Mac pop-out window, built on your Mac when you install |

@@ -432,6 +432,27 @@ function fill(menu, label, values, value) {
   menu.hidden = !values.length;
 }
 
+// Draws LaTeX as equations. KaTeX loads with the first one. What it can't read stays as text.
+let katexLoading = null;
+async function drawMath() {
+  const waiting = [...document.querySelectorAll(".math:not(.drawn)")];
+  if (!waiting.length) return;
+  katexLoading ??= new Promise((done, failed) => {
+    document.head.append(el("link", { rel: "stylesheet", href: "/static/vendor/katex/katex.min.css" }),
+      el("script", { src: "/static/vendor/katex/katex.min.js", onload: done, onerror: failed }));
+  });
+  try { await katexLoading; } catch { return; }
+  for (const node of waiting) {
+    node.classList.add("drawn");
+    try {
+      const drawn = el("span");
+      katex.render(node.dataset.tex, drawn, { displayMode: node.classList.contains("display"), throwOnError: true });
+      node.title = node.textContent;   // the LaTeX, for copying
+      node.replaceChildren(drawn);
+    } catch { /* not LaTeX after all */ }
+  }
+}
+
 // Draws mermaid blocks as pictures. The library is large, so it loads with the first diagram.
 const pictures = new Map();   // source -> finished drawing
 let mermaidLoading = null;
@@ -590,6 +611,7 @@ function drawPanel() {
     $("thread").replaceChildren(...nodes);
     nodes.forEach((node) => node.fold?.());
     drawDiagrams();
+    drawMath();
   }
   drawRequest(run);
 

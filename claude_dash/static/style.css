@@ -247,6 +247,10 @@ main { display: flex; min-width: 0; min-height: 0; }
 .table th { position: sticky; top: 0; background: var(--bg); box-shadow: 0 1px var(--line); }
 /* A whole code block or a diagram is as wide as what it holds, and sits in the middle of the panel. */
 .message.claude .text > .code { width: fit-content; min-width: min(20rem, 100%); max-width: 100%; }
+.math.display { margin: 0 0 12px; overflow-x: auto; overflow-y: hidden; text-align: center; white-space: pre-wrap; }
+.math.display:not(:has(.katex)) { font: .9em/1.5 var(--mono); text-align: left; }
+.math .katex { font-size: 1.1em; }
+.math .katex-display { margin: .4em 0; }
 .picture { text-align: center; }
 .picture svg { display: block; margin: 0 auto; }
 table { border-collapse: collapse; font-size: 15px; line-height: 1.5; }

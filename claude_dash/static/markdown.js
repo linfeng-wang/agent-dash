@@ -1,7 +1,7 @@
 "use strict";
 // Shows Claude's formatting: headings, lists, tables, code, bold and links.
 // Everything is built as elements with plain text, so a message can't inject HTML.
-// A mermaid block is marked "diagram", and app.js draws it.
+// A mermaid block is marked "diagram" and an equation "math"; app.js draws them.
 const markdown = (() => {
   const make = (tag, ...children) => {
     const node = document.createElement(tag);
@@ -9,15 +9,30 @@ const markdown = (() => {
     return node;
   };
 
-  const INLINE = /(`+)(.+?)\1|\*\*(.+?)\*\*|\[([^\]]+)\]\(([^)\s]+)\)|(?<![\w*])\*([^*\s][^*]*)\*(?!\w)/;
+  // An equation keeps its source as its text until app.js draws it, and if it can't be drawn.
+  function math(source, tex, display) {
+    const node = make(display ? "div" : "span", source);
+    node.className = display ? "math display" : "math";
+    node.dataset.tex = tex.trim();
+    return node;
+  }
+
+  // LaTeX is \( … \), \[ … \], $$ … $$ or $ … $. A price such as $5 is not: the text between
+  // single dollars may not start or end with a space, and no digit may follow the closing one.
+  const INLINE = new RegExp([
+    /(`+)(.+?)\1/, /\*\*(.+?)\*\*/, /\[([^\]]+)\]\(([^)\s]+)\)/, /(?<![\w*])\*([^*\s][^*]*)\*(?!\w)/,
+    /\\\((.+?)\\\)/, /\\\[(.+?)\\\]/, /\$\$(.+?)\$\$/, /(?<![\w$\\])\$(?![\s$])([^$\n]+?)(?<![\s\\])\$(?![\w$])/,
+  ].map((part) => part.source).join("|"));
 
   function inline(text) {
     const out = [];
     let found;
     while ((found = INLINE.exec(text))) {
-      const [all, , code, bold, label, url, italic] = found;
+      const [all, , code, bold, label, url, italic, round, square, dollars, dollar] = found;
+      const tex = round ?? square ?? dollars ?? dollar;
       out.push(text.slice(0, found.index));
       if (code !== undefined) out.push(make("code", code.trim()));
+      else if (tex !== undefined) out.push(math(all, tex, square !== undefined || dollars !== undefined));
       else if (bold !== undefined) out.push(make("strong", ...inline(bold)));
       else if (italic !== undefined) out.push(make("em", ...inline(italic)));
       else if (/^https?:\/\//.test(url)) {
@@ -76,7 +91,10 @@ const markdown = (() => {
     && lines[i + 1].includes("|");
   const cells = (line) => line.trim().replace(/^\||\|$/g, "").split(/(?<!\\)\|/)
     .map((c) => c.trim().replaceAll("\\|", "|"));
-  const starts = (lines, i) => !lines[i].trim() || FENCE.test(lines[i]) || HEADING.test(lines[i])
+  // An equation set out by itself, over one line or several.
+  const MATH = /^\s*(\\\[|\$\$)/;
+  const closes = (line, open) => line.trimEnd().endsWith(open === "$$" ? "$$" : "\\]");
+  const starts = (lines, i) => !lines[i].trim() || FENCE.test(lines[i]) || HEADING.test(lines[i]) || MATH.test(lines[i])
     || RULE.test(lines[i]) || ITEM.test(lines[i]) || /^\s*>/.test(lines[i]) || isTable(lines, i);
 
   function list(lines) {
@@ -108,8 +126,19 @@ const markdown = (() => {
       if (FENCE.test(line)) {
         const language = FENCE.exec(line)[2];
         i++;
-        out.push(code(language, take((n) => !FENCE.test(lines[n])).join("\n")));
+        const body = take((n) => !FENCE.test(lines[n])).join("\n");
+        out.push(/^(latex|tex|math|katex)$/i.test(language) ? math(body, body, true) : code(language, body));
         i++;
+      } else if (MATH.test(line)) {
+        const open = MATH.exec(line)[1];
+        const from = i++;
+        // The closing mark may be on the opening line, after the equation.
+        if (!(closes(line, open) && line.trim().length > open.length)) {
+          take((n) => !closes(lines[n], open));
+          i++;
+        }
+        const source = lines.slice(from, i).map((l) => l.trim()).join("\n");
+        out.push(math(source, source.slice(open.length, closes(source, open) ? -2 : undefined), true));
       } else if (HEADING.test(line)) {
         const [, marks, title] = HEADING.exec(line);
         out.push(make(marks.length < 3 ? "h3" : "h4", ...inline(title)));
