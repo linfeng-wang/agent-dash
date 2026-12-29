@@ -4,6 +4,109 @@ One screen for all your Claude Code runs: what needs you, what is running and ho
 far along it is, and what has finished. You can approve, deny and reply from the
 page, keep it floating on your screen, and get alerts on your Mac and iPhone.
 
+## Start here: a new VM, your laptop and your phone
+
+Do the steps in order. Steps 1 to 3 give you a working dashboard on your laptop. Steps 4 and 5
+add your phone. Step 6 is only for Codex.
+
+What you install, and why:
+
+| Where | What | Why |
+|---|---|---|
+| VM | Claude Code, signed in | The dashboard shows its runs |
+| VM | `git` and `curl` | To fetch this code and what the installer needs |
+| VM | tmux (optional) | Replies from the dashboard are typed into tmux panes |
+| VM | Codex (optional) | Only if you want Codex runs shown too |
+| VM and phone | Tailscale | A private route from the phone to the VM |
+| Laptop | Nothing | The `ssh` you already use is enough |
+
+### 1. Prepare the VM
+
+Sign in to the VM with `ssh`, then install what is missing (Ubuntu or Debian shown):
+
+```bash
+sudo apt update && sudo apt install -y git curl tmux
+```
+
+Install Claude Code, then run `claude` once and sign in:
+
+```bash
+curl -fsSL https://claude.ai/install.sh | bash
+```
+
+### 2. Install the dashboard on the VM
+
+This repository is private, so the VM needs access to it on GitHub first.
+
+```bash
+git clone git@github.com:linfeng-wang/claude-dashboard.git ~/claude-dashboard
+```
+
+```bash
+cd ~/claude-dashboard && ./dash install
+```
+
+The installer adds Python and everything else, starts the dashboard, and starts it again after
+every reboot. It prints a link that contains the access key. Restart any Claude runs that were
+already open, because only runs started after the install are shown.
+
+### 3. Open it on your laptop
+
+The dashboard accepts connections only from the VM itself, so nobody on the internet can reach
+it. Your laptop gets in through an `ssh` tunnel. On the laptop, run this and leave it running:
+
+```bash
+ssh -N -L 4001:localhost:4000 your-vm
+```
+
+Open the link from step 2 in your browser with `4000` changed to `4001`. To see the link again,
+run `./dash link` on the VM.
+
+- **"That key or code is not right":** you opened a different dashboard. If the laptop has its
+  own Claude Dash, it sits on port 4000 and has a different key. Use the tunnel's port.
+- **The page does not load:** another program holds that port. Pick another, such as 4010, in
+  both the command and the address.
+- **VS Code over SSH:** it can forward the port for you in its Ports panel. Open the local port
+  that it shows, which may not be 4000.
+
+### 4. Open it on your phone
+
+A phone cannot use an `ssh` tunnel, so it uses Tailscale, a private network between your own
+devices.
+
+On the VM:
+
+```bash
+curl -fsSL https://tailscale.com/install.sh | sh
+```
+
+```bash
+sudo tailscale up
+```
+
+Open the address that `tailscale up` prints and sign in. On the phone, install the Tailscale
+app from the App Store or Play Store and sign in to the same account. Then, on the VM:
+
+```bash
+cd ~/claude-dashboard && ./dash phone
+```
+
+If Tailscale asks you to turn on HTTPS, follow its link and run the command again. Scan the
+code with the phone's camera. The dashboard opens, signed in.
+
+### 5. Turn on phone alerts
+
+On an iPhone (iOS 16.4 or later), in Safari with the dashboard open: Share > **Add to Home
+Screen**. Open Claude Dash from the home screen, open **Options** and tap **Turn on alerts**.
+A test alert should arrive. On Android, open **Options** in Chrome and tap **Turn on alerts**.
+
+### 6. Codex (optional)
+
+If Codex is installed on the VM, type `/hooks` in Codex and approve every hook whose command
+contains `claude-dash/hook.sh`. Then restart any Codex session that was already open.
+
+The sections below give the details of each part.
+
 ## Install
 
 You need `curl`, and Claude Code installed and signed in. The same command works on
