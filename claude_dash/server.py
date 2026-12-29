@@ -273,7 +273,7 @@ class Dashboard:
                         break  # signed out since this page was opened
                     data = {"here": self.cfg["host_name"],
                             "name": self.cfg.get("label") or self.cfg["host_name"], "runs": self.runs.view(),
-                            "muted": sorted(self.runs.muted), "models": models.offered(self.cfg), "usage": self.usage.view(),
+                            "muted": sorted(self.runs.muted), "models": {**models.offered(self.cfg), "names": self.usage.names}, "usage": self.usage.view(),
                             "window": bool(self.windows), "wanted": self.wanted, "me": me,
                             "phones": [{k: p[k] for k in ("id", "name", "seen")} for p in self.phones.list]}
                     await response.write(f"data: {json.dumps(data)}\n\n".encode())
@@ -344,9 +344,11 @@ class Dashboard:
         data = await request.json()
         prompt = data["prompt"].strip()
         if not prompt:
-            raise Refused("Type what you want Claude to do")
-        choice = models.chosen(data, "claude", self.cfg)
-        return web.json_response({"id": self.runner.start(data["cwd"].strip() or "~", prompt, choice)})
+            raise Refused("Type what you want it to do")
+        agent = "codex" if data.get("agent") == "codex" else "claude"
+        choice = models.chosen(data, agent, self.cfg)
+        started = await self.runner.start(data["cwd"].strip() or "~", prompt, choice, agent)
+        return web.json_response({"id": started})
 
     async def reply(self, request):
         run, data = self._run(request), await request.json()

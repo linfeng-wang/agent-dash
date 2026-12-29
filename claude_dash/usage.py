@@ -81,8 +81,31 @@ def claude_status(run_id: str) -> tuple[list | None, int | None]:
     return limits or None, round(100 * tokens / size) if tokens and size else None
 
 
+def codex_using(path: Path) -> dict | None:
+    """The model and effort Codex gave its last turn."""
+    turn = _last(path, lambda entry: entry["payload"] if entry.get("type") == "turn_context" else None)
+    if not turn:
+        return None
+    # The speed it runs at is written elsewhere in the file, each time it changes.
+    with path.open("rb") as file:
+        file.seek(max(0, path.stat().st_size - 400_000))
+        tiers = re.findall(rb'"service_tier":"(\w+)"', file.read())
+    return {"model": turn.get("model"), "effort": turn.get("effort"),
+            "fast": tiers[-1] in (b"priority", b"fast") if tiers else None}
+
+
+def claude_using(run_id: str) -> dict | None:
+    """The same, as Claude Code names them: "Opus 5.5", not "opus"."""
+    try:
+        told = json.loads(_status(run_id).read_text())
+        return {"model": told["model"]["display_name"], "effort": (told.get("effort") or {}).get("level")}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 class Usage:
     def __init__(self):
+        self.names: dict[str, str] = {}     # "opus" -> "Opus 5.5", learned from what Claude reports
         self.limits: dict[str, dict] = {}   # agent -> {"limits": [...], "at": when read}
         self.files: dict[str, Path] = {}    # run id -> its session file
         self.read: dict[str, float] = {}    # run id -> when the files were last changed
@@ -117,8 +140,12 @@ class Usage:
                 self.read[run["id"]] = changed
                 if run["agent"] == "codex":
                     limits, context = codex(path) if path else (None, None)
+                    run["using"] = (codex_using(path) if path else None) or run.get("using")
                 else:
                     limits, context = claude_status(run["id"])
+                    run["using"] = claude_using(run["id"]) or run.get("using")
+                    if run["using"] and run["using"]["model"]:
+                        self.names[run["using"]["model"].split()[0].lower()] = run["using"]["model"]
                     if context is None and path:   # no status line: the size of the window is a guess
                         tokens = claude_tokens(path)
                         size = run["window"] or (1_000_000 if (tokens or 0) > 200_000 else 200_000)

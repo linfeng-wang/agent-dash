@@ -99,7 +99,8 @@ class Runs:
             for name, value in (("hidden", False), ("question", ""), ("wrapped_up", False),
                                 ("tab", ""), ("agents", {}), ("agent_names", []), ("agents_left", False),
                                 ("agent", "claude"), ("model", None), ("effort", None),
-                                ("context", None), ("window", None), ("steps", [])):
+                                ("context", None), ("window", None), ("steps", []),
+                                    ("ultra", False), ("using", None), ("fast", None)):
                 run.setdefault(name, value.copy() if isinstance(value, (list, dict)) else value)
             # Runs started from the dashboard cannot outlive it.
             if run["managed"]:
@@ -122,6 +123,9 @@ class Runs:
                 "hidden": False, "question": "", "wrapped_up": False,
                 "agents": {}, "agent_names": [], "agents_left": False,
                 "model": None, "effort": None,  # chosen on the dashboard; None is the agent's default
+                "ultra": False,  # ultracode, as the dashboard last set it
+                "fast": None,  # Codex's fast mode, as the dashboard last set it
+                "using": None,  # {"model", "effort"} as the agent itself last reported them
                 "context": None, "window": None,  # percent of the context window in use, and its size
                 "steps": [],  # [kind, what] for each tool used since your last message
             }

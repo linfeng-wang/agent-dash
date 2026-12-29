@@ -773,6 +773,14 @@ async def test_replying_to_codex(dash, cfg, tmp_path, monkeypatch):
     r = await dash.client.post(f"/api/runs/{SID}/reply", headers=dash.owner,
                                json={"prompt": "more", "model": "gpt-9", "effort": "low"})
     assert r.status == 200 and typed[1:] == ["/model gpt-9", "/model --reasoning=low", "more"]
+    # Its /fast only flips, so it is typed when the speed Codex reports is not the one wanted.
+    async def fast(wanted):
+        del typed[:]
+        await dash.client.post(f"/api/runs/{SID}/reply", headers=dash.owner, json={"prompt": "x", "fast": wanted})
+        return typed
+    assert await fast(False) == ["x"] and await fast(True) == ["/fast", "x"] and await fast(True) == ["x"]
+    run["using"] = {"model": "gpt-9", "effort": "low", "fast": False}  # switched off in the terminal
+    assert await fast(True) == ["/fast", "x"] and await fast(False) == ["/fast", "x"]
 
     # Closed: the same conversation carries on through codex exec.
     fake = tmp_path / "bin/codex"
@@ -787,7 +795,8 @@ async def test_replying_to_codex(dash, cfg, tmp_path, monkeypatch):
     assert (run["status"], run["managed"], run["thread"][-1]["text"]) == ("running", True, "and the docs")
     await dash.runner.jobs[SID]
     assert (tmp_path / "args").read_text().split() == [
-        "exec", "resume", "--skip-git-repo-check", "-m", "gpt-9", "-c", 'model_reasoning_effort="high"', SID, "-"]
+        "exec", "resume", "--skip-git-repo-check", "-m", "gpt-9", "-c", 'model_reasoning_effort="high"',
+        "-c", 'service_tier="default"', SID, "-"]
     assert (tmp_path / "prompt").read_text() == "and the docs"
     assert Path((tmp_path / "where").read_text().strip()).resolve() == work.resolve()
     assert (run["status"], run["managed"], run["thread"][-1]["text"]) == ("done", False, "Done that")
@@ -814,6 +823,11 @@ async def test_choosing_a_model_and_effort(dash, tmp_path, monkeypatch):
     # The same choice again is not typed twice, and "as it is" types nothing.
     assert await reply(model="opus", effort="low") == 200 and typed[2:] == ["/effort low", "next"]
     assert (run["model"], run["effort"]) == ("opus", "low")
+    # Ultracode is a switch. Claude turns it off when the effort changes, so it is typed after that.
+    assert await reply(ultra=True) == 200 and typed[4:] == ["/effort ultracode", "next"] and run["ultra"]
+    assert await reply(effort="high", ultra=True) == 200 and typed[6:] == ["/effort high", "/effort ultracode", "next"]
+    assert await reply(ultra=True) == 200 and typed[9:] == ["next"]
+    assert await reply(ultra=False) == 200 and typed[10:] == ["/effort ultracode off", "next"] and not run["ultra"]
 
 
 def test_codex_hooks(cfg, tmp_path, monkeypatch):
@@ -911,3 +925,34 @@ async def test_a_new_session_replaces_the_old_one_in_its_pane(dash):
     event("old", "Stop", "%6", last_assistant_message="Done.")
     event("new", "UserPromptSubmit", "%6", prompt="again")
     assert sorted(dash.runs.runs) == ["busy", "new"]
+
+
+async def test_starting_a_codex_run(dash, tmp_path, monkeypatch):
+    script = tmp_path / "codex"
+    script.write_text("""#!/bin/sh
+echo "$@" > "$0.args"; cat > "$0.prompt"
+echo '{"type":"thread.started","thread_id":"c0de"}'
+echo '{"type":"item.completed","item":{"type":"agent_message","text":"All done."}}'
+""")
+    script.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    monkeypatch.setattr(models, "codex", lambda: ["gpt-9"])
+    r = await dash.client.post("/api/runs", headers=dash.owner, json={
+        "cwd": str(tmp_path), "prompt": "go", "agent": "codex", "model": "gpt-9", "effort": "low", "ultra": True})
+    assert (await r.json())["id"] == "c0de"
+    run = dash.runs.runs["c0de"]
+    await dash.runner.jobs["c0de"]
+    assert (run["agent"], run["model"], run["ultra"], run["status"]) == ("codex", "gpt-9", False, "done")
+    assert [m["text"] for m in run["thread"]] == ["go", "All done."]
+    assert (tmp_path / "codex.args").read_text().split()[:4] == ["exec", "--json", "--skip-git-repo-check", "-m"]
+    assert (tmp_path / "codex.prompt").read_text() == "go"
+
+
+def test_what_the_agents_say_they_use(cfg, tmp_path, monkeypatch):
+    seen = usage.Usage()
+    (config.HOME / "status").mkdir(parents=True, exist_ok=True)
+    (config.HOME / "status" / f"{SID}.json").write_text(json.dumps(
+        {"model": {"id": "claude-opus-5-5", "display_name": "Opus 5.5"}, "effort": {"level": "medium"}}))
+    run = {"id": SID, "agent": "claude", "open": True, "window": None}
+    seen.refresh([run])
+    assert run["using"] == {"model": "Opus 5.5", "effort": "medium"} and seen.names == {"opus": "Opus 5.5"}

@@ -214,6 +214,17 @@ type `/hooks` in Codex once and approve the new hooks; Codex ignores them until 
   holds back its own prompt while a hook waits, so the dashboard never makes it wait.
 - **Model and effort:** for a Codex open in tmux the dashboard types `/model` into the pane, which
   needs Codex 0.180 or later and lasts for that session. A closed session gets them through `codex exec`.
+  The menus name what the agent says it is using, such as "Opus 5.5" and "medium", once it has
+  answered. Claude's model names get their version numbers the same way.
+- **Ultracode:** a switch next to the menus, for Claude only. On, Claude plans the work and hands it
+  to many agents, which uses much more of your plan. It is typed into a tmux run as
+  `/effort ultracode`, and set for a run the dashboard started. The switch shows what the dashboard
+  last set, not a change you made in the terminal.
+- **Fast:** a switch for Codex only. Codex answers faster and uses more of your plan. In a tmux run
+  it is typed as `/fast`, which also makes it Codex's default, and the switch follows what Codex
+  itself reports.
+- **New run:** pick Claude or Codex. Either runs in the background, without a terminal or a tmux
+  pane. To carry it on in a terminal, use `claude --resume` or `codex resume` in its folder.
 - **New run** on the dashboard always starts Claude.
 
 ## Using it

@@ -36,4 +36,8 @@ def chosen(data: dict, agent: str, cfg: dict) -> dict:
     for name, value in choice.items():
         if value and value not in allowed[name]:
             raise Refused(f"There is no {name} called {value}")
+    if agent == "claude" and "ultra" in data:  # Codex has no such mode
+        choice["ultra"] = data["ultra"] is True
+    if agent == "codex" and "fast" in data:    # and Claude's fast mode is not offered here
+        choice["fast"] = data["fast"] is True
     return choice

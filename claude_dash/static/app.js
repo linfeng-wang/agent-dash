@@ -412,6 +412,7 @@ function questionForm(run, request) {
 
 let drawnThread = null;
 let drawnRun = null;
+let drawnUsing = null;
 const drafts = {};   // run id -> unsent reply, so a draft never goes to the wrong run
 
 function clock(seconds) {
@@ -422,8 +423,11 @@ function clock(seconds) {
 }
 
 // A menu whose first line means "leave it as it is".
+// label is what the menu shows when nothing is chosen: the model or effort in use, when known.
 function fill(menu, label, values, value) {
-  menu.replaceChildren(el("option", { value: "" }, label), ...values.map((v) => el("option", { value: v }, v)));
+  const names = state.models?.names || {};
+  menu.replaceChildren(el("option", { value: "" }, label),
+    ...values.map((v) => el("option", { value: v }, names[v] || v)));
   menu.value = values.includes(value) ? value : "";
   menu.hidden = !values.length;
 }
@@ -537,9 +541,18 @@ function drawPanel() {
   if (switched) {
     drawnRun = run.id;
     $("text").value = drafts[run.id] || "";
-    fill($("model"), "Model", state.models?.[run.agent] || [], run.model);
-    fill($("effort"), "Effort", state.models?.efforts || [], run.effort);
+    $("ultra").checked = run.ultra;
   }
+  // The menus name what the agent says it is using, until you pick something else.
+  const using = `${run.id}/${run.using?.model}/${run.using?.effort}/${run.using?.fast}/${Object.keys(state.models?.names || {})}`;
+  if (using !== drawnUsing) {
+    drawnUsing = using;
+    $("fast").checked = Boolean(run.using?.fast ?? run.fast);
+    fill($("model"), run.using?.model || "Model", state.models?.[run.agent] || [], switched ? run.model : $("model").value);
+    fill($("effort"), run.using?.effort || "Effort", state.models?.efforts || [], switched ? run.effort : $("effort").value);
+  }
+  $("ultrarow").hidden = run.agent !== "claude";
+  $("fastrow").hidden = run.agent !== "codex";
   $("text").placeholder = `Reply to ${agentName(run)}`;
   $("title").textContent = run.name;
   $("where").textContent = [run.project, place(run)].filter(Boolean).join(" · ");
@@ -874,16 +887,27 @@ $("auto").onchange = () => prefs.set("autopop", $("auto").checked);
 document.addEventListener("click", (e) => { if (!$("options").contains(e.target)) $("options").open = false; });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("options").open = false; });
 $("popout").onclick = () => popOut().catch((e) => toast(`Could not pop out: ${e.message}`));
-$("new").onclick = () => {
-  fill($("newmodel"), "Model", state.models?.claude || [], $("newmodel").value);
+const newAgent = () => document.querySelector("#newagent input:checked").value;
+function fillNew() {
+  const agent = newAgent();
+  fill($("newmodel"), "Model", state.models?.[agent] || [], $("newmodel").value);
   fill($("neweffort"), "Effort", state.models?.efforts || [], $("neweffort").value);
+  $("promptlabel").textContent = `What should ${agent === "codex" ? "Codex" : "Claude"} do?`;
+  $("newultrarow").hidden = agent !== "claude";
+  $("newfastrow").hidden = agent !== "codex";
+}
+$("newagent").onchange = fillNew;
+$("new").onclick = () => {
+  $("newagent").hidden = !state.models?.codex?.length;   // Codex is not set up on this machine
+  fillNew();
   $("start").showModal();
 };
 $("cancel").onclick = () => $("start").close();
 $("startform").addEventListener("submit", async (event) => {
   event.preventDefault();
   const started = await api("/api/runs", { cwd: $("cwd").value, prompt: $("prompt").value,
-    model: $("newmodel").value, effort: $("neweffort").value });
+    agent: newAgent(), model: $("newmodel").value, effort: $("neweffort").value, ultra: $("newultra").checked,
+    ...(newAgent() === "codex" && $("newfast").checked ? { fast: true } : {}) });
   if (started) { $("start").close(); $("prompt").value = ""; select(started.id); }
 });
 $("reply").addEventListener("submit", async (event) => {
@@ -892,7 +916,9 @@ $("reply").addEventListener("submit", async (event) => {
   const prompt = $("text").value;
   if (!prompt.trim() || $("reply").inert) return;
   $("reply").inert = true;   // no double sends
-  const choice = $("reply").classList.contains("fixed") ? {} : { model: $("model").value, effort: $("effort").value };
+  const choice = $("reply").classList.contains("fixed") ? {} : { model: $("model").value, effort: $("effort").value,
+    ...($("ultrarow").hidden ? {} : { ultra: $("ultra").checked }),
+    ...($("fastrow").hidden ? {} : { fast: $("fast").checked }) };
   const sent = await api(`/api/runs/${run}/reply`, { prompt, ...choice });
   $("reply").inert = false;
   if (!sent) return;

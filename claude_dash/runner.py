@@ -3,6 +3,7 @@
 Replies to Codex are typed into its tmux pane, or continue a closed session with codex exec.
 """
 import asyncio
+import json
 import logging
 import shutil
 import uuid
@@ -28,10 +29,13 @@ class Runner:
         self.jobs: dict[str, asyncio.Task] = {}
         self.codex: dict[str, asyncio.subprocess.Process] = {}
 
-    def start(self, cwd: str, prompt: str, choice: dict) -> str:
+    async def start(self, cwd: str, prompt: str, choice: dict, agent: str = "claude") -> str:
+        """Start a run in the background. It has no terminal of its own."""
         folder = Path(cwd).expanduser()
         if not folder.is_dir():
             raise Refused(f"There is no folder {folder} on {self.here}")
+        if agent == "codex":
+            return await self._start_codex(str(folder.resolve()), prompt, choice)
         run_id = str(uuid.uuid4())
         self.runs.get(run_id, self.here, str(folder.resolve())).update(choice)
         self._launch(run_id, str(folder.resolve()), prompt, session_id=run_id)
@@ -83,13 +87,27 @@ class Runner:
         """
         codex = {"model": "/model {}", "effort": "/model --reasoning={}"}
         lines = [(codex[name] if run["agent"] == "codex" else f"/{name} {{}}").format(value)
-                 for name, value in choice.items() if value and value != run[name]]
+                 for name, value in choice.items()
+                 if name not in ("ultra", "fast") and value and value != run[name]]
+        # Codex's /fast only flips, so it is typed when the speed it reports differs from the one wanted.
+        fast = (run["using"] or {}).get("fast")
+        fast = run["fast"] if fast is None else fast
+        if "fast" in choice and choice["fast"] != bool(fast):
+            lines.append("/fast")
+            run["using"] = {**(run["using"] or {}), "fast": choice["fast"]}
+        ultra = choice.get("ultra", run["ultra"])
+        # Claude turns ultracode off when the effort changes, so it is switched on after that.
+        if ultra and (not run["ultra"] or any(line.startswith("/effort") for line in lines)):
+            lines.append("/effort ultracode")
+        elif run["ultra"] and not ultra:
+            lines.append("/effort ultracode off")
         for line in [*lines, prompt]:
             if not await tmux.type_into(run["tmux"], line):
                 raise Refused("Could not type into the tmux pane")
             if line is not prompt:
                 await asyncio.sleep(SETTLE)
-        run.update({name: value for name, value in choice.items() if value})
+        run.update({name: value for name, value in choice.items() if value}, ultra=ultra)
+        run["fast"] = choice.get("fast", run["fast"])
 
     async def _reply_to_codex(self, run: dict, prompt: str, pid: int | None, choice: dict) -> str:
         if pid is None:  # closed: carry the same conversation on without a terminal
@@ -106,22 +124,72 @@ class Runner:
             raise Refused("This Codex run is open outside tmux, so reply in its own terminal")
         return run["id"]
 
-    async def _work_codex(self, run: dict, prompt: str) -> None:
+    @staticmethod
+    def _codex_options(choice: dict) -> list[str]:
+        tier = {True: "fast", False: "default"}.get(choice.get("fast"))
+        return [*(("-m", choice["model"]) if choice.get("model") else ()),
+                *(("-c", f'model_reasoning_effort="{choice["effort"]}"') if choice.get("effort") else ()),
+                *(("-c", f'service_tier="{tier}"') if tier else ())]
+
+    async def _start_codex(self, cwd: str, prompt: str, choice: dict) -> str:
+        """A new Codex conversation. Codex names it, in the first line it prints."""
+        if not shutil.which("codex"):
+            raise Refused("Codex is not installed where the dashboard can find it")
+        process = await asyncio.create_subprocess_exec(
+            "codex", "exec", "--json", "--skip-git-repo-check", *self._codex_options(choice), "-", cwd=cwd,
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+        process.stdin.write(prompt.encode())
+        process.stdin.close()
+        try:
+            first = json.loads(await asyncio.wait_for(process.stdout.readline(), 30))
+            run_id = first["thread_id"]
+        except (asyncio.TimeoutError, ValueError, KeyError, TypeError):
+            process.terminate()
+            raise Refused("Codex did not start a conversation")
+        run = self.runs.get(run_id, self.here, cwd, "codex")
+        run.update(choice)
+        run["managed"] = True
+        self.runs.begin_turn(run, prompt)
+        self.jobs[run_id] = asyncio.create_task(self._work_codex(run, prompt, process))
+        self.changed()
+        return run_id
+
+    @staticmethod
+    async def _codex_events(process) -> tuple[str, str]:
+        """(its last message, why it failed) from the events a new conversation prints."""
+        answer = error = ""
+        async for line in process.stdout:
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            item = event.get("item") or {}
+            if event.get("type") == "item.completed" and item.get("type") == "agent_message":
+                answer = item.get("text") or answer
+            elif event.get("type") == "turn.failed":
+                error = (event.get("error") or {}).get("message") or "no reason given"
+        await process.wait()
+        return answer, error
+
+    async def _work_codex(self, run: dict, prompt: str, process=None) -> None:
         """codex exec reports its progress through the same hooks as any other Codex."""
         try:
-            chosen = [*(("-m", run["model"]) if run["model"] else ()),
-                      *(("-c", f'model_reasoning_effort="{run["effort"]}"') if run["effort"] else ())]
-            process = self.codex[run["id"]] = await asyncio.create_subprocess_exec(
-                "codex", "exec", "resume", "--skip-git-repo-check", *chosen, run["id"], "-", cwd=run["cwd"],
-                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE)
-            answer, errors = await process.communicate(prompt.encode())
+            if process:  # a new conversation, already started
+                self.codex[run["id"]] = process
+                answer, error = await self._codex_events(process)
+            else:
+                process = self.codex[run["id"]] = await asyncio.create_subprocess_exec(
+                    "codex", "exec", "resume", "--skip-git-repo-check", *self._codex_options(run), run["id"], "-",
+                    cwd=run["cwd"], stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE)
+                answer, errors = (text.decode(errors="replace").strip()
+                                  for text in await process.communicate(prompt.encode()))
+                error = (errors.splitlines() or ["no reason given"])[-1] if process.returncode else ""
             # Until you approve our hooks in Codex they stay silent, so take its answer from here.
             if run["thread"] and run["thread"][-1]["who"] == "you":
-                self.runs._say(run, "claude", answer.decode(errors="replace").strip())
-            if process.returncode and run["status"] in ("running", "needs_you"):
-                last = (errors.decode(errors="replace").strip().splitlines() or ["no reason given"])[-1]
-                self.runs.fail(run, "Could not run Codex: " + one_line(last))
+                self.runs._say(run, "claude", answer)
+            if error and run["status"] in ("running", "needs_you"):
+                self.runs.fail(run, "Could not run Codex: " + one_line(error))
         except asyncio.CancelledError:
             self.runs.fail(run, "Stopped: the dashboard shut down")
             raise
@@ -145,6 +213,8 @@ class Runner:
         self.runs.begin_turn(run, prompt)
         run["title"] = run["title"] or one_line(prompt)
         options |= {name: run[name] for name in ("model", "effort") if run[name]}
+        if run["ultra"]:
+            options["settings"] = json.dumps({"ultracode": True})
         self.jobs[run_id] = asyncio.create_task(self._work(run, cwd, prompt, options))
         self.changed()
 

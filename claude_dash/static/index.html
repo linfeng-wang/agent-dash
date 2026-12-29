@@ -83,6 +83,8 @@
         <div class="under">
           <select id="model" class="pick" aria-label="Model"></select>
           <select id="effort" class="pick" aria-label="Effort"></select>
+          <label class="switch" id="ultrarow" title="Claude plans the work and hands it to many agents. This uses much more of your plan."><input type="checkbox" id="ultra" role="switch"><i></i>Ultracode</label>
+          <label class="switch" id="fastrow" title="Codex answers faster and uses more of your plan. It also becomes Codex's default."><input type="checkbox" id="fast" role="switch"><i></i>Fast</label>
           <span id="hint" class="dim"></span>
         </div>
       </form>
@@ -96,11 +98,17 @@
     <label for="cwd">Folder on <span id="here"></span></label>
     <input id="cwd" list="folders" required placeholder="~/Codes/project" autocapitalize="off" autocorrect="off">
     <datalist id="folders"></datalist>
-    <label for="prompt">What should Claude do?</label>
+    <div class="seg" id="newagent" role="radiogroup" aria-label="Agent">
+      <label><input type="radio" name="agent" value="claude" checked><span>Claude</span></label>
+      <label><input type="radio" name="agent" value="codex"><span>Codex</span></label>
+    </div>
+    <label for="prompt" id="promptlabel">What should Claude do?</label>
     <textarea id="prompt" rows="5" required></textarea>
     <div class="under">
       <select id="newmodel" class="pick" aria-label="Model"></select>
       <select id="neweffort" class="pick" aria-label="Effort"></select>
+      <label class="switch" id="newultrarow" title="Claude plans the work and hands it to many agents. This uses much more of your plan."><input type="checkbox" id="newultra" role="switch"><i></i>Ultracode</label>
+      <label class="switch" id="newfastrow" title="Codex answers faster and uses more of your plan."><input type="checkbox" id="newfast" role="switch"><i></i>Fast</label>
     </div>
     <div class="bar"><button type="button" id="cancel" class="plain">Cancel</button><button class="primary">Start</button></div>
   </form>
