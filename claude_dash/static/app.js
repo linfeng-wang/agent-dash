@@ -516,6 +516,14 @@ function message(run, m, latest) {
   return node;
 }
 
+// When an allowance starts again: the time if that is today, otherwise the day too.
+function resetAt(at) {
+  const when = new Date(at * 1000);
+  const time = when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return when.toDateString() === new Date().toDateString() ? time
+    : `${when.toLocaleDateString([], { weekday: "short" })} ${time}`;
+}
+
 // A bar for one allowance or for the context window.
 function gauge(name, filled, words, low, title) {
   const bar = el("i");
@@ -590,7 +598,8 @@ function drawPanel() {
   $("outcome").replaceChildren(...outcome(run));
   const working = run.status === "running";
   // What is left of the plan for this agent, and how full this run's context is.
-  const left = (state.usage?.[run.agent] || []).map((limit) => gauge(limit.name, limit.left, `${limit.left}% left`,
+  const left = (state.usage?.[run.agent] || []).map((limit) => gauge(limit.name, limit.left,
+    `${limit.left}% left${limit.resets ? ` · resets ${resetAt(limit.resets)}` : ""}`,
     limit.left < 15, limit.resets ? `Resets ${clock(limit.resets)}` : ""));
   if (run.context !== null && run.context !== undefined) {
     left.push(gauge("context", run.context, `${run.context}% used`, run.context > 85, "How full this run's context is"));

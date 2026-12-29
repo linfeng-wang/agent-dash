@@ -245,7 +245,7 @@ type `/hooks` in Codex once and approve the new hooks; Codex ignores them until 
   are told to use one for any diagram; in a terminal run, ask for "a mermaid diagram". Diagrams drawn
   with text characters stay as they are.
 - **Usage:** the line above the reply box shows what is left of your plan for that agent (the 5-hour and
-  weekly allowances) and how full the run's context is. Codex writes these into its session file. Claude
+  weekly allowances), when each one resets, and how full the run's context is. Codex writes these into its session file. Claude
   Code tells only its status line, so the install adds a silent status line that saves them; if you already
   had a status line, it still shows. The numbers appear after the run's next answer, and only for runs on
   the dashboard's own machine.
