@@ -198,7 +198,7 @@ def command(args) -> None:
     segno.make(f"{url}/#code={code}", error="l").terminal(compact=True)
     print(f"\nOr open {url} and type the code {code[:4]}-{code[4:]}")
     print("It works for 10 minutes. Don't share it: it lets a phone run Claude on this machine.")
-    print("\nFor alerts on an iPhone: in Safari, Share > Add to Home Screen. Open Claude Dash from there,\n"
+    print("\nFor alerts on an iPhone: in Safari, Share > Add to Home Screen. Open Agent Dash from there,\n"
           "type the same code, then Options > Turn on alerts.")
 
 

@@ -1,8 +1,16 @@
-# Claude Dash
+# Agent Dash
 
-One screen for all your Claude Code runs: what needs you, what is running and how
-far along it is, and what has finished. You can approve, deny and reply from the
-page, keep it floating on your screen, and get alerts on your Mac and iPhone.
+One web page for all your Claude Code and Codex runs, on your laptop and your phone.
+
+- **See** what needs you, what is running and how far along it is, and what has finished.
+- **Act** without opening the terminal: approve or deny a request, reply, and change the model
+  or effort.
+- **Read** answers as they were meant: tables, coloured code, diagrams and equations.
+- **Get told** when a run needs you or finishes: alerts on your Mac and iPhone, and a small
+  window that floats on your Mac's screen.
+
+It runs on the machine where the agents run, a VM or your laptop. It reads their session files
+and types your replies into their tmux panes. It was called Agent Dash before it tracked Codex.
 
 ## Start here: a new VM, your laptop and your phone
 
@@ -36,14 +44,12 @@ curl -fsSL https://claude.ai/install.sh | bash
 
 ### 2. Install the dashboard on the VM
 
-This repository is private, so the VM needs access to it on GitHub first.
-
 ```bash
-git clone git@github.com:linfeng-wang/claude-dashboard.git ~/claude-dashboard
+git clone https://github.com/linfeng-wang/agent-dash.git ~/agent-dash
 ```
 
 ```bash
-cd ~/claude-dashboard && ./dash install
+cd ~/agent-dash && ./dash install
 ```
 
 The installer adds Python and everything else, starts the dashboard, and starts it again after
@@ -63,7 +69,7 @@ Open the link from step 2 in your browser with `4000` changed to `4001`. To see 
 run `./dash link` on the VM.
 
 - **"That key or code is not right":** you opened a different dashboard. If the laptop has its
-  own Claude Dash, it sits on port 4000 and has a different key. Use the tunnel's port.
+  own Agent Dash, it sits on port 4000 and has a different key. Use the tunnel's port.
 - **The page does not load:** another program holds that port. Pick another, such as 4010, in
   both the command and the address.
 - **VS Code over SSH:** it can forward the port for you in its Ports panel. Open the local port
@@ -88,7 +94,7 @@ Open the address that `tailscale up` prints and sign in. On the phone, install t
 app from the App Store or Play Store and sign in to the same account. Then, on the VM:
 
 ```bash
-cd ~/claude-dashboard && ./dash phone
+cd ~/agent-dash && ./dash phone
 ```
 
 If Tailscale asks you to turn on HTTPS, follow its link and run the command again. Scan the
@@ -97,7 +103,7 @@ code with the phone's camera. The dashboard opens, signed in.
 ### 5. Turn on phone alerts
 
 On an iPhone (iOS 16.4 or later), in Safari with the dashboard open: Share > **Add to Home
-Screen**. Open Claude Dash from the home screen, open **Options** and tap **Turn on alerts**.
+Screen**. Open Agent Dash from the home screen, open **Options** and tap **Turn on alerts**.
 A test alert should arrive. On Android, open **Options** in Chrome and tap **Turn on alerts**.
 
 ### 6. Codex (optional)
@@ -143,7 +149,7 @@ After installing, `claude-dash` works from any folder and does the same as `./da
 Copy this folder to the VM from your laptop, then run `./dash install` there:
 
 ```bash
-rsync -av --exclude .venv ./ your-vm:claude-dashboard/
+rsync -av --exclude .venv ./ your-vm:agent-dash/
 ```
 
 The dashboard only
@@ -180,7 +186,7 @@ would put it on the public internet.
 Needs iOS 16.4 or later.
 
 1. In Safari, with the dashboard open: Share > **Add to Home Screen**.
-2. Open Claude Dash from the home screen. If it asks, type the same code.
+2. Open Agent Dash from the home screen. If it asks, type the same code.
 3. Open **Options** and tap **Turn on alerts**. A test alert should arrive.
 
 Alerts arrive even when Tailscale is off on the phone. Opening the dashboard needs it on.

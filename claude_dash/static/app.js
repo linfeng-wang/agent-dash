@@ -721,7 +721,7 @@ function draw() {
   $("folders").replaceChildren(...[...new Set(state.runs.filter((r) => r.host === state.here).map((r) => r.cwd))]
     .map((value) => el("option", { value })));
   const waiting = state.runs.filter(STATUS[0][1]).length;
-  document.title = `${waiting ? `(${waiting}) ` : ""}${machine(state.here)} · Claude Dash`;
+  document.title = `${waiting ? `(${waiting}) ` : ""}${machine(state.here)} · Agent Dash`;
   if (floating) {
     floating.document.title = document.title;
     floating.document.body.replaceChildren(miniPage((id) => { select(id); window.focus(); }));
@@ -852,7 +852,7 @@ async function setUpAlerts() {
     $("alerts").onclick = () => toast(!window.isSecureContext
       ? "Alerts need an https address, such as the one Tailscale gives"
       : /iPhone|iPad/.test(navigator.userAgent)
-      ? "First tap Share, then Add to Home Screen, and open Claude Dash from there"
+      ? "First tap Share, then Add to Home Screen, and open Agent Dash from there"
       : "This browser doesn't support alerts here");
     return;
   }

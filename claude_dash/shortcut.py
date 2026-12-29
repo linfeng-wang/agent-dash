@@ -4,13 +4,15 @@ import shlex
 from pathlib import Path
 
 COMMAND = Path.home() / ".local/bin/claude-dash"
-MARK = "# Made by Claude Dash."
+MARK = "# Made by Agent Dash."
+OLD_MARK = "# Made by Claude Dash."   # its name before the rename
 LAUNCHER = Path(__file__).parent.parent / "dash"
 
 
 def _ours() -> bool:
     try:
-        return MARK in COMMAND.read_text()
+        text = COMMAND.read_text()
+        return MARK in text or OLD_MARK in text
     except (OSError, ValueError):
         return False
 

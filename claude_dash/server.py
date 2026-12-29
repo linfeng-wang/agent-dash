@@ -420,7 +420,7 @@ class Dashboard:
         self.devices.append(device)
         self.changed()
         problem = await asyncio.to_thread(push.send, self.cfg, device, {
-            "title": "Claude Dash", "body": push.MESSAGES["test"], "run": ""})
+            "title": "Agent Dash", "body": push.MESSAGES["test"], "run": ""})
         return web.json_response({"ok": True, "problem": problem})
 
     async def unsubscribe(self, request):

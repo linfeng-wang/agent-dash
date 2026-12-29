@@ -13,13 +13,14 @@ from . import config, service
 
 LABEL = "local.claude-dash-window"
 SOURCE = Path(__file__).parent / "window.swift"
-PROGRAM = config.HOME / "Claude Dash"
+PROGRAM = config.HOME / "Agent Dash"
 TARGET = config.HOME / "window.json"
 
 
 def _build() -> bool:
     """Compile the window, unless this version has been compiled already."""
     version = config.HOME / "window-version"
+    (config.HOME / "Claude Dash").unlink(missing_ok=True)   # its name before the rename
     wanted = hashlib.sha256(SOURCE.read_bytes()).hexdigest()
     if PROGRAM.exists() and version.exists() and version.read_text() == wanted:
         return True

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Claude Dash: installs its own dependencies, then runs the given command.
+# Agent Dash: installs its own dependencies, then runs the given command.
 set -e
 cd "$(dirname "$0")"
 PATH="$PATH:$HOME/.local/bin"

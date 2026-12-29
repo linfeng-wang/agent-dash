@@ -65,7 +65,7 @@ def install() -> None:
     env = "\n".join(f'Environment="{k}={v}"' for k, v in _environment().items())
     quoted, env = quoted.replace("%", "%%"), env.replace("%", "%%")
     UNIT.write_text(
-        f"[Unit]\nDescription=Claude Dash\n\n[Service]\nExecStart={quoted}\n{env}\n"
+        f"[Unit]\nDescription=Agent Dash\n\n[Service]\nExecStart={quoted}\n{env}\n"
         f"WorkingDirectory=%h\nRestart=always\nRestartSec=3\n\n"
         f"[Install]\nWantedBy=default.target\n")
     _run("systemctl", "--user", "daemon-reload")
