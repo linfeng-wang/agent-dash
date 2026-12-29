@@ -473,7 +473,7 @@ function drawPanel() {
   const thread = `${run.id}/${run.thread.length}/${run.thread.at(-1)?.at}`;
   if (thread !== drawnThread) {
     drawnThread = thread;
-    $("thread").replaceChildren(...run.thread.map((m) => el("article", { className: `message ${m.who}`,
+    $("thread").replaceChildren(...run.thread.map((m) => el("article", { className: `message ${m.who} from-${run.agent}`,
         "aria-label": `${m.who === "you" ? "You" : agentName(run)}, ${clock(m.at)}`, title: clock(m.at) },
       el("div", { className: "text" }, ...(m.who === "you" ? [m.text] : markdown(m.text))),
       el("time", {}, clock(m.at)))));

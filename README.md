@@ -230,6 +230,8 @@ type `/hooks` in Codex once and approve the new hooks; Codex ignores them until 
 - **Diagrams:** a `mermaid` code block in an answer is drawn as a picture. Runs started from the dashboard
   are told to use one for any diagram; in a terminal run, ask for "a mermaid diagram". Diagrams drawn
   with text characters stay as they are.
+- **Colours:** answers keep each agent's terminal look. Claude's inline code is blue; Codex's bold is red,
+  its inline code green and its links blue.
 - **Alerts on or off:** Options turns them on or off for the device you are using.
 - **Buttons:** point at a run to see Mute, Hide and Remove. On a phone, open the run first.
 - **Muting:** Mute turns alerts off for the whole tmux session, including future runs in

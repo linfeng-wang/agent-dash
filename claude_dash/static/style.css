@@ -190,6 +190,16 @@ main { display: flex; min-width: 0; min-height: 0; }
 .picture { overflow-x: auto; }
 .picture svg { max-width: 100%; height: auto; }
 .text a { color: inherit; }
+/* Each agent's answers keep the colours its own terminal gives them. */
+.from-claude { --tick: #3f55d6; }
+.from-codex { --tick: #2f8a24; --bold: #c4173f; --link: #1e5fe0; }
+@media (prefers-color-scheme: dark) {
+  .from-claude { --tick: #afd7ff; }
+  .from-codex { --tick: #a6e3a1; --bold: #f38ba8; --link: #89b4fa; }
+}
+.message .text code { color: var(--tick, inherit); }
+.message .text strong { color: var(--bold, inherit); }
+.message .text a { color: var(--link, inherit); }
 .text blockquote { padding-left: 12px; border-left: 3px solid var(--line); color: var(--dim); }
 .text hr { margin: 18px 0; border: 0; border-top: 1px solid var(--line); }
 .text .table { overflow-x: auto; }
