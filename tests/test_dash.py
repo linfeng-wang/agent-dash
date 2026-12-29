@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from claude_dash import config, hooks, names, phones, push, questions, server, tmux
+from claude_dash import config, hooks, models, names, phones, push, questions, runner, server, tmux
 
 SID = "11111111-1111-1111-1111-111111111111"
 
@@ -761,6 +761,15 @@ async def test_replying_to_codex(dash, cfg, tmp_path, monkeypatch):
     monkeypatch.setattr(tmux, "claude_is_in_pane", lambda where, pid: asyncio.sleep(0, True))
     monkeypatch.setattr(tmux, "type_into", lambda where, text: asyncio.sleep(0, typed.append(text) or True))
     assert (await reply("carry on"))[0] == 200 and typed == ["carry on"]
+    # Codex takes both through its /model command.
+    monkeypatch.setattr(runner, "SETTLE", 0)
+    (tmp_path / "codex").mkdir()
+    (tmp_path / "codex/models_cache.json").write_text(json.dumps({"models": [
+        {"slug": "gpt-9", "visibility": "list"}, {"slug": "secret", "visibility": "hide"}]}))
+    assert models.codex() == ["gpt-9"]
+    r = await dash.client.post(f"/api/runs/{SID}/reply", headers=dash.owner,
+                               json={"prompt": "more", "model": "gpt-9", "effort": "low"})
+    assert r.status == 200 and typed[1:] == ["/model gpt-9", "/model --reasoning=low", "more"]
 
     # Closed: the same conversation carries on through codex exec.
     fake = tmp_path / "bin/codex"
@@ -769,13 +778,39 @@ async def test_replying_to_codex(dash, cfg, tmp_path, monkeypatch):
     fake.chmod(0o755)
     monkeypatch.setenv("PATH", f"{fake.parent}:{os.environ['PATH']}")
     run["pid"], run["open"] = None, False
-    assert (await reply("and the docs"))[0] == 200
+    r = await dash.client.post(f"/api/runs/{SID}/reply", headers=dash.owner,
+                               json={"prompt": "and the docs", "model": "gpt-9", "effort": "high"})
+    assert r.status == 200
     assert (run["status"], run["managed"], run["thread"][-1]["text"]) == ("running", True, "and the docs")
     await dash.runner.jobs[SID]
-    assert (tmp_path / "args").read_text().split() == ["exec", "resume", "--skip-git-repo-check", SID, "-"]
+    assert (tmp_path / "args").read_text().split() == [
+        "exec", "resume", "--skip-git-repo-check", "-m", "gpt-9", "-c", 'model_reasoning_effort="high"', SID, "-"]
     assert (tmp_path / "prompt").read_text() == "and the docs"
     assert Path((tmp_path / "where").read_text().strip()).resolve() == work.resolve()
     assert (run["status"], run["managed"], run["thread"][-1]["text"]) == ("done", False, "Done that")
+
+
+async def test_choosing_a_model_and_effort(dash, tmp_path, monkeypatch):
+    event = {"session_id": SID, "cwd": str(tmp_path), "hook_event_name": "UserPromptSubmit", "prompt": "go"}
+    await dash.client.post("/api/event", json=event, headers=dash.reporter)
+    await dash.client.post("/api/event", json={**event, "hook_event_name": "Stop"}, headers=dash.reporter)
+    run = dash.runs.runs[SID]
+    run["tmux"], typed = tmux.parse("%1:0:5.0:node", "", ""), []
+    monkeypatch.setattr(dash, "live", lambda: {SID: {"pid": os.getpid()}})
+    monkeypatch.setattr(tmux, "claude_is_in_pane", lambda where, pid: asyncio.sleep(0, True))
+    monkeypatch.setattr(tmux, "type_into", lambda where, text: asyncio.sleep(0, typed.append(text) or True))
+    monkeypatch.setattr(runner, "SETTLE", 0)
+
+    async def reply(**choice):
+        r = await dash.client.post(f"/api/runs/{SID}/reply", json={"prompt": "next", **choice}, headers=dash.owner)
+        return r.status
+
+    # Only an offered name is ever typed into the terminal.
+    assert await reply(model="opus; rm -rf ~") == 409 and await reply(effort="huge") == 409 and typed == []
+    assert await reply(model="opus", effort="") == 200 and typed == ["/model opus", "next"]
+    # The same choice again is not typed twice, and "as it is" types nothing.
+    assert await reply(model="opus", effort="low") == 200 and typed[2:] == ["/effort low", "next"]
+    assert (run["model"], run["effort"]) == ("opus", "low")
 
 
 def test_codex_hooks(cfg, tmp_path, monkeypatch):

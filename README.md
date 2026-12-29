@@ -212,6 +212,8 @@ type `/hooks` in Codex once and approve the new hooks; Codex ignores them until 
   through `codex exec`. One that is open outside tmux can only be answered in its own terminal.
 - **Permission prompts** are shown and alert you, but are answered in the terminal: Codex
   holds back its own prompt while a hook waits, so the dashboard never makes it wait.
+- **Model and effort:** for a Codex open in tmux the dashboard types `/model` into the pane, which
+  needs Codex 0.180 or later and lasts for that session. A closed session gets them through `codex exec`.
 - **New run** on the dashboard always starts Claude.
 
 ## Using it
@@ -221,6 +223,13 @@ type `/hooks` in Codex once and approve the new hooks; Codex ignores them until 
   typing `/rename` in Claude Code changes it.
 - **tmux:** the number before a name is its session, window and pane: `0:2.1` is session 0, window 2, pane 1. Replies are typed into that pane,
   but only if Claude is what the pane is showing.
+- **Model and effort:** the two menus under the reply box, and in New run, choose them for your next message.
+  Left on "Model" or "Effort", nothing changes. For a Claude open in tmux the dashboard types `/model` or
+  `/effort` into the pane, which also makes that choice Claude's default for new sessions. The model names
+  for Claude are `claude_models` in `~/.config/claude-dash/config.json`; Codex's come from Codex itself.
+- **Diagrams:** a `mermaid` code block in an answer is drawn as a picture. Runs started from the dashboard
+  are told to use one for any diagram; in a terminal run, ask for "a mermaid diagram". Diagrams drawn
+  with text characters stay as they are.
 - **Alerts on or off:** Options turns them on or off for the device you are using.
 - **Buttons:** point at a run to see Mute, Hide and Remove. On a phone, open the run first.
 - **Muting:** Mute turns alerts off for the whole tmux session, including future runs in
@@ -281,6 +290,8 @@ dashboard is down, the hook gives up within a second and Claude carries on as no
 | `claude_dash/names.py` | Finds what each run is called |
 | `claude_dash/phones.py` | Phone sign-in and Tailscale |
 | `claude_dash/runner.py`, `tmux.py` | Starting runs and replying |
+| `claude_dash/models.py` | The models and effort levels offered |
+| `claude_dash/static/vendor/mermaid.min.js` | Mermaid 13.0.0 (MIT), which draws diagrams. Loaded only when an answer has one |
 | `claude_dash/server.py`, `push.py`, `static/` | Web server, alerts and the page |
 | `claude_dash/window.swift`, `window.py` | The Mac pop-out window, built on your Mac when you install |
 | `claude_dash/service.py` | Background service: launchd on Mac, systemd on Linux |

@@ -91,7 +91,7 @@ class Runs:
             # These may be missing if an older version saved the run.
             for name, value in (("hidden", False), ("question", ""), ("wrapped_up", False),
                                 ("tab", ""), ("agents", {}), ("agent_names", []), ("agents_left", False),
-                                ("agent", "claude")):
+                                ("agent", "claude"), ("model", None), ("effort", None)):
                 run.setdefault(name, value)
             # Runs started from the dashboard cannot outlive it.
             if run["managed"]:
@@ -113,6 +113,7 @@ class Runs:
                 "alert": None, "pid": None, "tool_seen": False, "tmux": None,
                 "hidden": False, "question": "", "wrapped_up": False,
                 "agents": {}, "agent_names": [], "agents_left": False,
+                "model": None, "effort": None,  # chosen on the dashboard; None is the agent's default
             }
         return self.runs[run_id]
 

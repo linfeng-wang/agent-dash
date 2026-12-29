@@ -389,6 +389,50 @@ function clock(seconds) {
     : `${when.toLocaleDateString([], { day: "numeric", month: "short" })}, ${time}`;
 }
 
+// A menu whose first line means "leave it as it is".
+function fill(menu, label, values, value) {
+  menu.replaceChildren(el("option", { value: "" }, label), ...values.map((v) => el("option", { value: v }, v)));
+  menu.value = values.includes(value) ? value : "";
+  menu.hidden = !values.length;
+}
+
+// Draws mermaid blocks as pictures. The library is large, so it loads with the first diagram.
+const pictures = new Map();   // source -> finished drawing
+let mermaidLoading = null;
+async function drawDiagrams() {
+  const waiting = [...document.querySelectorAll(".diagram:not(.drawn)")];
+  const show = (box, source) => {
+    box.classList.add("drawn");
+    box.querySelector("pre").replaceWith(el("div", { className: "picture", innerHTML: pictures.get(source) }));
+  };
+  for (const box of waiting.filter((b) => pictures.has(b.querySelector("pre").textContent))) {
+    show(box, box.querySelector("pre").textContent);
+  }
+  const rest = waiting.filter((b) => !b.classList.contains("drawn"));
+  if (!rest.length) return;
+  mermaidLoading ??= new Promise((done, failed) => {
+    document.head.append(el("script", { src: "/static/vendor/mermaid.min.js", onload: done, onerror: failed }));
+  }).then(() => {
+    const ink = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    // The page's own greys, so a diagram looks like part of it.
+    mermaid.initialize({ startOnLoad: false, securityLevel: "strict", htmlLabels: false, theme: "base",
+      themeVariables: { background: ink("--bg"), primaryColor: ink("--soft"), primaryTextColor: ink("--ink"),
+        primaryBorderColor: ink("--rest"), lineColor: ink("--rest"), secondaryColor: ink("--track"),
+        tertiaryColor: ink("--bg"), textColor: ink("--ink"), edgeLabelBackground: ink("--bg"),
+        fontFamily: getComputedStyle(document.body).fontFamily, fontSize: "14px" } });
+  });
+  try { await mermaidLoading; } catch { return; }   // the code stays readable
+  for (const box of rest) {
+    const source = box.querySelector("pre")?.textContent;
+    if (!source || !box.isConnected) continue;
+    // Claude is often still writing, or wrote something mermaid can't read: keep the code then.
+    if (!pictures.has(source) && await mermaid.parse(source, { suppressErrors: true })) {
+      pictures.set(source, (await mermaid.render(`diagram${pictures.size}`, source)).svg);
+    }
+    if (pictures.has(source) && box.isConnected) show(box, source);
+  }
+}
+
 function fitReply() {
   const text = $("text");
   text.style.height = "auto";
@@ -407,6 +451,8 @@ function drawPanel() {
   if (switched) {
     drawnRun = run.id;
     $("text").value = drafts[run.id] || "";
+    fill($("model"), "Model", state.models?.[run.agent] || [], run.model);
+    fill($("effort"), "Effort", state.models?.efforts || [], run.effort);
   }
   $("text").placeholder = `Reply to ${agentName(run)}`;
   $("title").textContent = run.name;
@@ -429,7 +475,9 @@ function drawPanel() {
     drawnThread = thread;
     $("thread").replaceChildren(...run.thread.map((m) => el("article", { className: `message ${m.who}`,
         "aria-label": `${m.who === "you" ? "You" : agentName(run)}, ${clock(m.at)}`, title: clock(m.at) },
-      el("div", { className: "text" }, ...(m.who === "you" ? [m.text] : markdown(m.text))))));
+      el("div", { className: "text" }, ...(m.who === "you" ? [m.text] : markdown(m.text))),
+      el("time", {}, clock(m.at)))));
+    drawDiagrams();
   }
   drawRequest(run);
 
@@ -438,10 +486,12 @@ function drawPanel() {
   $("outcome").replaceChildren(...outcome(run));
   $("reply").hidden = ["running", "needs_you"].includes(run.status);
   $("reply").querySelector(".box").hidden = elsewhere;
+  $("reply").classList.toggle("fixed", elsewhere);
   $("hint").textContent = elsewhere ? `This run is on ${run.host}, so reply there.`
     : !run.open || !run.pid ? ""
-    : run.tmux ? "Your reply is typed into its tmux pane."
-    : "This run is still open elsewhere, so your reply continues in a copy.";
+    : !run.tmux ? "This run is still open elsewhere, so your reply continues in a copy."
+    : run.agent === "codex" ? "Your reply is typed into its tmux pane."
+    : "Your reply is typed into its tmux pane. A model or effort you pick also becomes Claude's default.";
   fitReply();
   if (follow) chat.scrollTop = chat.scrollHeight;
 }
@@ -694,11 +744,16 @@ $("auto").onchange = () => prefs.set("autopop", $("auto").checked);
 document.addEventListener("click", (e) => { if (!$("options").contains(e.target)) $("options").open = false; });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("options").open = false; });
 $("popout").onclick = () => popOut().catch((e) => toast(`Could not pop out: ${e.message}`));
-$("new").onclick = () => $("start").showModal();
+$("new").onclick = () => {
+  fill($("newmodel"), "Model", state.models?.claude || [], $("newmodel").value);
+  fill($("neweffort"), "Effort", state.models?.efforts || [], $("neweffort").value);
+  $("start").showModal();
+};
 $("cancel").onclick = () => $("start").close();
 $("startform").addEventListener("submit", async (event) => {
   event.preventDefault();
-  const started = await api("/api/runs", { cwd: $("cwd").value, prompt: $("prompt").value });
+  const started = await api("/api/runs", { cwd: $("cwd").value, prompt: $("prompt").value,
+    model: $("newmodel").value, effort: $("neweffort").value });
   if (started) { $("start").close(); $("prompt").value = ""; select(started.id); }
 });
 $("reply").addEventListener("submit", async (event) => {
@@ -707,7 +762,8 @@ $("reply").addEventListener("submit", async (event) => {
   const prompt = $("text").value;
   if (!prompt.trim() || $("reply").inert) return;
   $("reply").inert = true;   // no double sends
-  const sent = await api(`/api/runs/${run}/reply`, { prompt });
+  const choice = $("reply").classList.contains("fixed") ? {} : { model: $("model").value, effort: $("effort").value };
+  const sent = await api(`/api/runs/${run}/reply`, { prompt, ...choice });
   $("reply").inert = false;
   if (!sent) return;
   delete drafts[run];

@@ -49,11 +49,16 @@ async def claude_is_in_pane(where: dict, pid: int) -> bool:
         return False
     info = await _output("tmux", "-S", where["socket"], "display-message", "-p",
                          "-t", where["pane_id"], "#{pane_tty} #{pane_in_mode}")
-    process = await _output("ps", "-o", "tty=,stat=", "-p", str(pid))
-    if not info or not process or len(process.split()) != 2:
+    # Codex reports from a helper that has no terminal, so look up to the parent that has one.
+    for _ in range(4):
+        process = (await _output("ps", "-o", "ppid=,tty=,stat=", "-p", str(pid)) or "").split()
+        if len(process) != 3 or process[1] not in ("?", "??", "-"):
+            break
+        pid = process[0]
+    if not info or len(process) != 3:
         return False
     pane_tty, in_mode = info.rsplit(" ", 1)
-    tty, state = process.split()
+    _, tty, state = process
     in_front = "+" in state
     return in_mode == "0" and in_front and pane_tty.removeprefix("/dev/") == tty.removeprefix("/dev/")
 

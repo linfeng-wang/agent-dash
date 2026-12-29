@@ -77,7 +77,11 @@
           <textarea id="text" rows="1" aria-label="Reply" placeholder="Reply to Claude"></textarea>
           <button class="primary send" aria-label="Send">↑</button>
         </div>
-        <p id="hint" class="dim"></p>
+        <div class="under">
+          <select id="model" class="pick" aria-label="Model"></select>
+          <select id="effort" class="pick" aria-label="Effort"></select>
+          <span id="hint" class="dim"></span>
+        </div>
       </form>
     </aside>
   </main>
@@ -91,6 +95,10 @@
     <datalist id="folders"></datalist>
     <label for="prompt">What should Claude do?</label>
     <textarea id="prompt" rows="5" required></textarea>
+    <div class="under">
+      <select id="newmodel" class="pick" aria-label="Model"></select>
+      <select id="neweffort" class="pick" aria-label="Effort"></select>
+    </div>
     <div class="bar"><button type="button" id="cancel" class="plain">Cancel</button><button class="primary">Start</button></div>
   </form>
 </dialog>

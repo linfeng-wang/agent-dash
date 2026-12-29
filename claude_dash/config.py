@@ -18,6 +18,7 @@ DEFAULTS = {
     "needs_you_delay_seconds": 5,      # no alert if you answer straight away
     "quiet_minutes": 15,
     "push_contact": "mailto:claude-dash@example.com",
+    "claude_models": ["fable", "opus", "sonnet", "haiku"],  # offered on the page
 }
 
 

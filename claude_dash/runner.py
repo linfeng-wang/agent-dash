@@ -16,6 +16,8 @@ from .approvals import Approvals, Refused
 from .runs import Runs, one_line
 
 log = logging.getLogger("claude-dash")
+SETTLE = 1.5  # seconds Claude gets to take in a command before the next is typed
+DIAGRAMS = "Your answers are read on a page that draws mermaid code blocks as diagrams, so use one for any diagram."
 
 
 class Runner:
@@ -26,18 +28,20 @@ class Runner:
         self.jobs: dict[str, asyncio.Task] = {}
         self.codex: dict[str, asyncio.subprocess.Process] = {}
 
-    def start(self, cwd: str, prompt: str) -> str:
+    def start(self, cwd: str, prompt: str, choice: dict) -> str:
         folder = Path(cwd).expanduser()
         if not folder.is_dir():
             raise Refused(f"There is no folder {folder} on {self.here}")
         run_id = str(uuid.uuid4())
+        self.runs.get(run_id, self.here, str(folder.resolve())).update(choice)
         self._launch(run_id, str(folder.resolve()), prompt, session_id=run_id)
         return run_id
 
-    async def reply(self, run: dict, prompt: str, pid: int | None) -> str:
+    async def reply(self, run: dict, prompt: str, pid: int | None, choice: dict) -> str:
         """Continue a finished run. Returns the id of the run that continues.
 
-        pid is its Claude process if it is still open somewhere.
+        pid is its Claude process if it is still open somewhere. choice is the model and
+        effort to carry on with.
         """
         if run["host"] != self.here:
             raise Refused(f"This run lives on {run['host']}, so reply there")
@@ -46,13 +50,13 @@ class Runner:
         if not Path(run["cwd"]).is_dir():
             raise Refused(f"The folder {run['cwd']} no longer exists")
         if run["agent"] == "codex":
-            return await self._reply_to_codex(run, prompt, pid)
+            return await self._reply_to_codex(run, prompt, pid, choice)
         if pid is None:
+            run.update(choice)
             self._launch(run["id"], run["cwd"], prompt, resume=run["id"])
             return run["id"]
         if run["tmux"] and await tmux.claude_is_in_pane(run["tmux"], pid):
-            if not await tmux.type_into(run["tmux"], prompt):
-                raise Refused("Could not type into the tmux pane")
+            await self._type(run, choice, prompt)
             return run["id"]
         # Open somewhere we can't type into: two programs must not write to one
         # conversation, so carry on in a copy.
@@ -60,21 +64,37 @@ class Runner:
         copy = self.runs.get(copy_id, self.here, run["cwd"])
         copy["title"] = one_line("Copy: " + run["title"])
         copy["thread"] = [dict(m) for m in run["thread"]]
+        copy.update(choice)
         self._launch(copy_id, run["cwd"], prompt, resume=run["id"],
                      session_id=copy_id, fork_session=True)
         return copy_id
 
-    async def _reply_to_codex(self, run: dict, prompt: str, pid: int | None) -> str:
+    async def _type(self, run: dict, choice: dict, prompt: str) -> None:
+        """Type a new model or effort into the run's pane as the agent's own command, then the prompt.
+
+        Claude also keeps the choice as its default for new sessions. Codex keeps it for the session.
+        """
+        codex = {"model": "/model {}", "effort": "/model --reasoning={}"}
+        lines = [(codex[name] if run["agent"] == "codex" else f"/{name} {{}}").format(value)
+                 for name, value in choice.items() if value and value != run[name]]
+        for line in [*lines, prompt]:
+            if not await tmux.type_into(run["tmux"], line):
+                raise Refused("Could not type into the tmux pane")
+            if line is not prompt:
+                await asyncio.sleep(SETTLE)
+        run.update({name: value for name, value in choice.items() if value})
+
+    async def _reply_to_codex(self, run: dict, prompt: str, pid: int | None, choice: dict) -> str:
         if pid is None:  # closed: carry the same conversation on without a terminal
             if not shutil.which("codex"):
                 raise Refused("Codex is not installed where the dashboard can find it")
+            run.update(choice)
             run["managed"] = True
             self.runs.begin_turn(run, prompt)
             self.jobs[run["id"]] = asyncio.create_task(self._work_codex(run, prompt))
             self.changed()
         elif run["tmux"] and await tmux.claude_is_in_pane(run["tmux"], pid):
-            if not await tmux.type_into(run["tmux"], prompt):
-                raise Refused("Could not type into the tmux pane")
+            await self._type(run, choice, prompt)
         else:
             raise Refused("This Codex run is open outside tmux, so reply in its own terminal")
         return run["id"]
@@ -82,8 +102,10 @@ class Runner:
     async def _work_codex(self, run: dict, prompt: str) -> None:
         """codex exec reports its progress through the same hooks as any other Codex."""
         try:
+            chosen = [*(("-m", run["model"]) if run["model"] else ()),
+                      *(("-c", f'model_reasoning_effort="{run["effort"]}"') if run["effort"] else ())]
             process = self.codex[run["id"]] = await asyncio.create_subprocess_exec(
-                "codex", "exec", "resume", "--skip-git-repo-check", run["id"], "-", cwd=run["cwd"],
+                "codex", "exec", "resume", "--skip-git-repo-check", *chosen, run["id"], "-", cwd=run["cwd"],
                 stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE)
             answer, errors = await process.communicate(prompt.encode())
@@ -115,6 +137,7 @@ class Runner:
         run["managed"] = True
         self.runs.begin_turn(run, prompt)
         run["title"] = run["title"] or one_line(prompt)
+        options |= {name: run[name] for name in ("model", "effort") if run[name]}
         self.jobs[run_id] = asyncio.create_task(self._work(run, cwd, prompt, options))
         self.changed()
 
@@ -133,7 +156,7 @@ class Runner:
             async with ClaudeSDKClient(ClaudeAgentOptions(
                     cwd=cwd, can_use_tool=can_use_tool, cli_path=shutil.which("claude"),
                     setting_sources=["user", "project", "local"],
-                    system_prompt={"type": "preset", "preset": "claude_code"},
+                    system_prompt={"type": "preset", "preset": "claude_code", "append": DIAGRAMS},
                     **options)) as client:
                 self.clients[run_id] = client
                 await client.query(prompt)

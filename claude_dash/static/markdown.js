@@ -1,6 +1,7 @@
 "use strict";
 // Shows Claude's formatting: headings, lists, tables, code, bold and links.
 // Everything is built as elements with plain text, so a message can't inject HTML.
+// A mermaid block is marked "diagram", and app.js draws it.
 const markdown = (() => {
   const make = (tag, ...children) => {
     const node = document.createElement(tag);
@@ -30,7 +31,45 @@ const markdown = (() => {
   }
 
   const ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
-  const FENCE = /^\s*(```|~~~)/;
+  const FENCE = /^\s*(```|~~~)\s*([\w+#.-]*)/;
+
+  // Colours for code: enough to tell comments, strings, numbers, keywords and brackets apart.
+  const HASH = /^(py|python|sh|bash|zsh|shell|console|yaml|yml|toml|ruby|rb|r|perl|make|makefile|dockerfile|ini|conf)$/i;
+  const PLAIN = /^(|text|txt|plain|output|log|mermaid|markdown|md)$/i;
+  const WORDS = "and|as|async|await|break|case|catch|class|const|continue|def|default|do|done|elif|else|esac|except"
+    + "|export|extends|false|False|fi|finally|fn|for|from|func|function|if|impl|import|in|interface|is|lambda|let"
+    + "|match|new|None|not|null|or|package|pass|pub|raise|return|select|static|struct|switch|then|throw|true|True"
+    + "|try|type|undefined|use|var|void|where|while|with|yield";
+
+  function paint(language, text) {
+    if (PLAIN.test(language)) return [text];
+    const comment = HASH.test(language) ? "(?<![\\w$])#.*" : /^sql$/i.test(language) ? "--.*" : "\\/\\/.*|\\/\\*[\\s\\S]*?\\*\\/";
+    const parts = new RegExp(`(${comment})|("(?:\\\\.|[^"\\\\\\n])*"|'(?:\\\\.|[^'\\\\\\n])*'|\`(?:\\\\.|[^\`\\\\])*\`)`
+      + `|(\\b\\d[\\w.]*)|(\\b(?:${WORDS})\\b)|([()[\\]{}])`, "g");
+    const out = [];
+    let at = 0;
+    for (const found of text.matchAll(parts)) {
+      out.push(text.slice(at, found.index));
+      const piece = make("span", found[0]);
+      piece.className = ["", "com", "str", "num", "key", "par"][found.findIndex((group, n) => n && group !== undefined)];
+      out.push(piece);
+      at = found.index + found[0].length;
+    }
+    return [...out, text.slice(at)];
+  }
+
+  function code(language, text) {
+    const copy = make("button", "Copy");
+    copy.type = "button";
+    copy.onclick = async () => {
+      await navigator.clipboard.writeText(text);
+      copy.textContent = "Copied";
+      setTimeout(() => { copy.textContent = "Copy"; }, 1500);
+    };
+    const box = make("div", make("div", make("span", language), copy), make("pre", ...paint(language, text)));
+    box.className = language === "mermaid" ? "code diagram" : "code";
+    return box;
+  }
   const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/;
   const HEADING = /^(#{1,6})\s+(.*)$/;
   const isTable = (lines, i) => lines[i].includes("|") && /^[\s|:-]*-[\s|:-]*$/.test(lines[i + 1] || "")
@@ -67,11 +106,13 @@ const markdown = (() => {
       const line = lines[i];
       if (!line.trim()) { i++; continue; }
       if (FENCE.test(line)) {
+        const language = FENCE.exec(line)[2];
         i++;
-        out.push(make("pre", take((n) => !FENCE.test(lines[n])).join("\n")));
+        out.push(code(language, take((n) => !FENCE.test(lines[n])).join("\n")));
         i++;
       } else if (HEADING.test(line)) {
-        out.push(make("h4", ...inline(HEADING.exec(line)[2])));
+        const [, marks, title] = HEADING.exec(line);
+        out.push(make(marks.length < 3 ? "h3" : "h4", ...inline(title)));
         i++;
       } else if (RULE.test(line)) {
         out.push(make("hr"));

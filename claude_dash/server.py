@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import web
 
-from . import config, names, phones, push, tmux
+from . import config, models, names, phones, push, tmux
 from .approvals import Approvals, Refused
 from .runner import Runner
 from .runs import Runs
@@ -182,7 +182,9 @@ class Dashboard:
             log.exception("bad request to %s", request.path)
             return web.json_response({"error": "Bad request"}, status=400)
         if not response.prepared:
-            response.headers["Content-Security-Policy"] = "default-src 'self'; frame-ancestors 'none'"
+            response.headers["Content-Security-Policy"] = (
+                # Diagrams carry their own styles, so styles may be inline. Scripts may not.
+                "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'")
             response.headers["Cache-Control"] = "no-cache"
         return response
 
@@ -268,7 +270,7 @@ class Dashboard:
                         break  # signed out since this page was opened
                     data = {"here": self.cfg["host_name"],
                             "name": self.cfg.get("label") or self.cfg["host_name"], "runs": self.runs.view(),
-                            "muted": sorted(self.runs.muted),
+                            "muted": sorted(self.runs.muted), "models": models.offered(self.cfg),
                             "window": bool(self.windows), "wanted": self.wanted, "me": me,
                             "phones": [{k: p[k] for k in ("id", "name", "seen")} for p in self.phones.list]}
                     await response.write(f"data: {json.dumps(data)}\n\n".encode())
@@ -340,7 +342,8 @@ class Dashboard:
         prompt = data["prompt"].strip()
         if not prompt:
             raise Refused("Type what you want Claude to do")
-        return web.json_response({"id": self.runner.start(data["cwd"].strip() or "~", prompt)})
+        choice = models.chosen(data, "claude", self.cfg)
+        return web.json_response({"id": self.runner.start(data["cwd"].strip() or "~", prompt, choice)})
 
     async def reply(self, request):
         run, data = self._run(request), await request.json()
@@ -348,7 +351,8 @@ class Dashboard:
         if not prompt:
             raise Refused("Type a reply first")
         pid = self.live().get(run["id"], {}).get("pid")
-        return web.json_response({"id": await self.runner.reply(run, prompt, pid)})
+        choice = models.chosen(data, run["agent"], self.cfg)
+        return web.json_response({"id": await self.runner.reply(run, prompt, pid, choice)})
 
     async def answer(self, request):
         run, data = self._run(request), await request.json()
