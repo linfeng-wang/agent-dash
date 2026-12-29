@@ -63,6 +63,11 @@ async def claude_is_in_pane(where: dict, pid: int) -> bool:
     return in_mode == "0" and in_front and pane_tty.removeprefix("/dev/") == tty.removeprefix("/dev/")
 
 
+async def press_escape(where: dict) -> bool:
+    """Press Escape in the pane, which stops what the agent is doing and keeps the session."""
+    return await _output("tmux", "-S", where["socket"], "send-keys", "-t", where["pane_id"], "Escape") is not None
+
+
 async def type_into(where: dict, text: str) -> bool:
     """Paste text into the pane and press Enter."""
     # Control characters could press keys in the terminal, so drop them.

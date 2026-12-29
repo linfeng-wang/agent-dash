@@ -385,7 +385,8 @@ class Dashboard:
         return web.json_response({"ok": True})
 
     async def stop(self, request):
-        await self.runner.stop(self._run(request))
+        run = self._run(request)
+        await self.runner.stop(run, self.live().get(run["id"], {}).get("pid"))
         return web.json_response({"ok": True})
 
     async def dismiss(self, request):

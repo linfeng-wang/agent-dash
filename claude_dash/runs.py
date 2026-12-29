@@ -280,6 +280,10 @@ class Runs:
         self.ask(run, {"id": None, "tool": tool, "summary": describe(tool, args), "passive": True,
                        "detail": detail(tool, args), "questions": None})
 
+    def handle_interrupt(self, run):
+        """You stopped the run from the dashboard."""
+        self._on_interrupt(run, {})
+
     def _on_interrupt(self, run, e):
         if run["status"] in ("running", "needs_you"):
             self._stop_agents(run)

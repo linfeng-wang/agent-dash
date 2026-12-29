@@ -264,6 +264,10 @@ type `/hooks` in Codex once and approve the new hooks; Codex ignores them until 
   Code tells only its status line, so the install adds a silent status line that saves them; if you already
   had a status line, it still shows. The numbers appear after the run's next answer, and only for runs on
   the dashboard's own machine.
+- **Stopping:** while a run works and the reply box is empty, the send button becomes a stop button
+  (`■`). In a tmux pane it presses Escape, as you would in the terminal: the agent stops what it is
+  doing, the session stays open, and you can send the corrected message. Enter never stops a run.
+  Neither agent can pause and carry on, so stopping and replying is the way to change course.
 - **Replying while it works:** the reply box is always there. An agent in a tmux pane takes your message in
   when it is ready. A run without a terminal can be answered once it stops.
 - **Colours:** answers keep each agent's terminal look. Claude's inline code is blue; Codex's bold is red,

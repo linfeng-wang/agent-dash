@@ -613,7 +613,6 @@ function drawPanel() {
   $("where").textContent = [run.project, place(run)].filter(Boolean).join(" · ");
   $("where").title = run.cwd;
   $("panel").querySelector(".tools")?.replaceWith(tools(run, true));
-  $("stop").hidden = !(run.managed && ["running", "needs_you"].includes(run.status));
 
   const tasks = Object.values(run.tasks);
   const marks = { completed: "✓", in_progress: "▸", pending: "○" };
@@ -669,6 +668,7 @@ function drawPanel() {
     : run.agent === "codex" ? "Your reply is typed into its tmux pane."
     : "Your reply is typed into its tmux pane. A model or effort you pick also becomes Claude's default.";
   fitReply();
+  sendOrStop();
   const same = $("thread").children[reading];
   if (follow) chat.scrollTop = chat.scrollHeight;
   else if (same) chat.scrollTop += same.getBoundingClientRect().top - edge() - offset;
@@ -953,7 +953,6 @@ async function signIn(token) {
 
 $("login").addEventListener("submit", (e) => { e.preventDefault(); signIn($("key").value.trim()); });
 $("back").onclick = () => select(null);
-$("stop").onclick = () => api(`/api/runs/${selected}/stop`, {});
 $("group").value = prefs.get("group", "status");
 $("group").onchange = () => { prefs.set("group", $("group").value); draw(); };
 $("rename").onchange = () => api("/api/name", { name: $("rename").value });
@@ -987,10 +986,22 @@ $("startform").addEventListener("submit", async (event) => {
     ...(newAgent() === "codex" && $("newfast").checked ? { fast: true } : {}) });
   if (started) { $("start").close(); $("prompt").value = ""; select(started.id); }
 });
+// While a run works and nothing is typed, the send button stops it instead.
+function sendOrStop() {
+  const run = state.runs.find((r) => r.id === selected);
+  const reachable = run && run.host === state.here && (run.managed || (run.open && run.pid && run.tmux));
+  const stops = Boolean(reachable && run.status === "running" && !$("text").value.trim());
+  $("send").classList.toggle("stops", stops);
+  $("send").textContent = stops ? "■" : "↑";
+  $("send").ariaLabel = stops ? "Stop" : "Send";
+  $("send").title = stops ? "Stop what it is doing. The session stays open." : "";
+}
+
 $("reply").addEventListener("submit", async (event) => {
   event.preventDefault();
   const run = selected;
   const prompt = $("text").value;
+  if ($("send").classList.contains("stops")) { await api(`/api/runs/${run}/stop`, {}); return; }
   if (!prompt.trim() || $("reply").inert) return;
   $("reply").inert = true;   // no double sends
   const choice = $("reply").classList.contains("fixed") ? {} : { model: $("model").value, effort: $("effort").value,
@@ -1002,13 +1013,13 @@ $("reply").addEventListener("submit", async (event) => {
   delete drafts[run];
   if (selected === run) { $("text").value = ""; select(sent.id); }
 });
-$("text").addEventListener("input", () => { drafts[selected] = $("text").value; fitReply(); });
+$("text").addEventListener("input", () => { drafts[selected] = $("text").value; fitReply(); sendOrStop(); });
 $("text").addEventListener("keydown", (e) => {
   // Enter sends and Shift+Enter adds a line. On a phone, Enter adds a line.
   const phone = matchMedia("(pointer: coarse)").matches;
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !phone) {
     e.preventDefault();
-    $("reply").requestSubmit();
+    if ($("text").value.trim()) $("reply").requestSubmit();   // Enter never stops a run: only the button does
   }
 });
 window.addEventListener("hashchange", () => {

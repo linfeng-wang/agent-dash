@@ -444,6 +444,10 @@ async def test_typing_into_a_real_tmux_pane(tmp_path):
         assert await tmux.type_into(where, "line one\nline two")
         await asyncio.sleep(0.5)
         assert "line one\nline two\n" in out.read_text().replace("\r", "\n")
+        assert await tmux.press_escape(where)
+        run("send-keys", "-t", "work", "Enter")   # the terminal passes the line on at Enter
+        await asyncio.sleep(0.5)
+        assert out.read_text().replace("\r", "\n").endswith("\x1b\n")
     finally:
         run("kill-server")
 
@@ -946,6 +950,21 @@ echo '{"type":"item.completed","item":{"type":"agent_message","text":"All done."
     assert [m["text"] for m in run["thread"]] == ["go", "All done."]
     assert (tmp_path / "codex.args").read_text().split()[:4] == ["exec", "--json", "--skip-git-repo-check", "-m"]
     assert (tmp_path / "codex.prompt").read_text() == "go"
+
+
+async def test_stopping_a_run_in_a_tmux_pane(dash, tmp_path, monkeypatch):
+    event = {"session_id": SID, "cwd": str(tmp_path), "hook_event_name": "UserPromptSubmit", "prompt": "go"}
+    await dash.client.post("/api/event", json=event, headers=dash.reporter)
+    run, pressed = dash.runs.runs[SID], []
+    stop = lambda: dash.client.post(f"/api/runs/{SID}/stop", headers=dash.owner, json={})
+    # Without a pane that the dashboard can reach, there is nothing to press.
+    assert (await stop()).status == 409 and run["status"] == "running"
+    run["tmux"] = tmux.parse("%1:0:5.0:node", "", "")
+    monkeypatch.setattr(dash, "live", lambda: {SID: {"pid": os.getpid()}})
+    monkeypatch.setattr(tmux, "claude_is_in_pane", lambda where, pid: asyncio.sleep(0, True))
+    monkeypatch.setattr(tmux, "press_escape", lambda where: asyncio.sleep(0, pressed.append(where) or True))
+    assert (await stop()).status == 200 and len(pressed) == 1
+    assert run["status"] == "done" and run["activity"] == "Interrupted"
 
 
 def test_what_the_agents_say_they_use(cfg, tmp_path, monkeypatch):

@@ -256,15 +256,22 @@ class Runner:
                 run["alert"] = None
             self.changed()
 
-    async def stop(self, run: dict) -> None:
+    async def stop(self, run: dict, pid: int | None = None) -> None:
+        """Stop what the agent is doing now. The session stays, so you can reply again."""
         client = self.clients.get(run["id"])
         if run["id"] in self.codex:
             self.codex[run["id"]].terminate()
-            return
-        if not client:
-            raise Refused("Only runs started from the dashboard can be stopped here")
-        self.approvals.deny_all(run, "The user stopped the run.")
-        await client.interrupt()
+        elif client:
+            self.approvals.deny_all(run, "The user stopped the run.")
+            await client.interrupt()
+        elif run["tmux"] and pid is not None and await tmux.claude_is_in_pane(run["tmux"], pid):
+            # The same as pressing Escape in the terminal. Neither agent reports it, so note it here.
+            if not await tmux.press_escape(run["tmux"]):
+                raise Refused("Could not reach the tmux pane")
+            self.runs.handle_interrupt(run)
+            self.changed()
+        else:
+            raise Refused("This run is open outside tmux, so stop it in its own terminal")
 
     async def close(self) -> None:
         jobs = list(self.jobs.values())
