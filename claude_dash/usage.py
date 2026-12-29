@@ -105,7 +105,6 @@ def claude_using(run_id: str) -> dict | None:
 
 class Usage:
     def __init__(self):
-        self.names: dict[str, str] = {}     # "opus" -> "Opus 5.5", learned from what Claude reports
         self.limits: dict[str, dict] = {}   # agent -> {"limits": [...], "at": when read}
         self.files: dict[str, Path] = {}    # run id -> its session file
         self.read: dict[str, float] = {}    # run id -> when the files were last changed
@@ -144,8 +143,6 @@ class Usage:
                 else:
                     limits, context = claude_status(run["id"])
                     run["using"] = claude_using(run["id"]) or run.get("using")
-                    if run["using"] and run["using"]["model"]:
-                        self.names[run["using"]["model"].split()[0].lower()] = run["using"]["model"]
                     if context is None and path:   # no status line: the size of the window is a guess
                         tokens = claude_tokens(path)
                         size = run["window"] or (1_000_000 if (tokens or 0) > 200_000 else 200_000)

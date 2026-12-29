@@ -955,4 +955,18 @@ def test_what_the_agents_say_they_use(cfg, tmp_path, monkeypatch):
         {"model": {"id": "claude-opus-5-5", "display_name": "Opus 5.5"}, "effort": {"level": "medium"}}))
     run = {"id": SID, "agent": "claude", "open": True, "window": None}
     seen.refresh([run])
-    assert run["using"] == {"model": "Opus 5.5", "effort": "medium"} and seen.names == {"opus": "Opus 5.5"}
+    assert run["using"] == {"model": "Opus 5.5", "effort": "medium"}
+
+
+def test_every_claude_version_is_offered(cfg, tmp_path, monkeypatch):
+    program = tmp_path / "claude"
+    program.write_bytes(b"x claude-opus-5-5 y claude-opus-5[1m] claude-opus-5-6\0claude-fable-5-2 claude-opus-4-8 "
+                        b"claude-opus-4-20250514 claude-haiku-5-5-20261001 claude-mythos-5-2 claude-sonnet-5-6claude-x")
+    assert models._scan(program, 5) == ["claude-fable-5-2", "claude-opus-5-6", "claude-opus-5-5", "claude-opus-5",
+                                        "claude-sonnet-5-6", "claude-haiku-5-5"]
+    assert [models.name(m) for m in ("claude-opus-5-6", "claude-opus-5", "opus", "gpt-9")] == [
+        "Opus 5.6", "Opus 5", "Opus (newest)", "gpt-9"]
+    monkeypatch.setattr(models, "claude_versions", lambda cfg: ["claude-opus-5-6"])
+    offered = models.offered(cfg)
+    assert offered["claude"][-1] == "claude-opus-5-6" and offered["names"]["claude-opus-5-6"] == "Opus 5.6"
+    assert models.chosen({"model": "claude-opus-5-6"}, "claude", cfg) == {"model": "claude-opus-5-6"}

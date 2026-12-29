@@ -215,7 +215,9 @@ type `/hooks` in Codex once and approve the new hooks; Codex ignores them until 
 - **Model and effort:** for a Codex open in tmux the dashboard types `/model` into the pane, which
   needs Codex 0.180 or later and lasts for that session. A closed session gets them through `codex exec`.
   The menus name what the agent says it is using, such as "Opus 5.5" and "medium", once it has
-  answered. Claude's model names get their version numbers the same way.
+  answered. Claude's menu lists "Opus (newest)" and the like, then every Claude 5 version that your
+  installed Claude Code names, such as "Opus 5.6" and "Opus 5.5". Your plan decides which of them
+  you can use. `claude_oldest` in `config.json` sets the oldest generation listed.
 - **Ultracode:** a switch next to the menus, for Claude only. On, Claude plans the work and hands it
   to many agents, which uses much more of your plan. It is typed into a tmux run as
   `/effort ultracode`, and set for a run the dashboard started. The switch shows what the dashboard

@@ -544,7 +544,7 @@ function drawPanel() {
     $("ultra").checked = run.ultra;
   }
   // The menus name what the agent says it is using, until you pick something else.
-  const using = `${run.id}/${run.using?.model}/${run.using?.effort}/${run.using?.fast}/${Object.keys(state.models?.names || {})}`;
+  const using = `${run.id}/${run.using?.model}/${run.using?.effort}/${run.using?.fast}/${state.models?.claude?.length}`;
   if (using !== drawnUsing) {
     drawnUsing = using;
     $("fast").checked = Boolean(run.using?.fast ?? run.fast);

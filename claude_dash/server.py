@@ -273,7 +273,7 @@ class Dashboard:
                         break  # signed out since this page was opened
                     data = {"here": self.cfg["host_name"],
                             "name": self.cfg.get("label") or self.cfg["host_name"], "runs": self.runs.view(),
-                            "muted": sorted(self.runs.muted), "models": {**models.offered(self.cfg), "names": self.usage.names}, "usage": self.usage.view(),
+                            "muted": sorted(self.runs.muted), "models": models.offered(self.cfg), "usage": self.usage.view(),
                             "window": bool(self.windows), "wanted": self.wanted, "me": me,
                             "phones": [{k: p[k] for k in ("id", "name", "seen")} for p in self.phones.list]}
                     await response.write(f"data: {json.dumps(data)}\n\n".encode())
