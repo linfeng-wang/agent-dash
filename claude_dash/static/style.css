@@ -240,7 +240,10 @@ main { display: flex; min-width: 0; min-height: 0; }
   max-height: 75vh; overflow: auto; }
 .table table { min-width: 100%; }
 .table th { position: sticky; top: 0; background: var(--bg); box-shadow: 0 1px var(--line); }
-.message.claude .text > .diagram.drawn { max-width: 100%; }
+/* A whole code block or a diagram is as wide as what it holds, and sits in the middle of the panel. */
+.message.claude .text > .code { width: fit-content; min-width: min(20rem, 100%); max-width: 100%; }
+.picture { text-align: center; }
+.picture svg { display: block; margin: 0 auto; }
 table { border-collapse: collapse; font-size: 15px; line-height: 1.5; }
 th, td { padding: 7px 12px 7px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top;
   min-width: 90px; overflow-wrap: normal; }
