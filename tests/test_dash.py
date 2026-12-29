@@ -898,3 +898,16 @@ async def test_an_answer_carries_the_steps_that_led_to_it(dash):
     await send(dash, "UserPromptSubmit", prompt="again")
     await send(dash, "Stop", last_assistant_message="Nothing to do.")
     assert "steps" not in run["thread"][-1] and "steps" not in run["thread"][-2]
+
+
+async def test_a_new_session_replaces_the_old_one_in_its_pane(dash):
+    def event(run_id, name, pane, **more):
+        dash.runs.event({"session_id": run_id, "cwd": "/w", "hook_event_name": name, **more}, "vm",
+                        {"pane_id": pane, "session": "0", "window": 0, "pane": 0, "window_name": "x"}, "codex")
+    event("old", "UserPromptSubmit", "%6", prompt="go")
+    event("busy", "UserPromptSubmit", "%7", prompt="go")
+    event("new", "SessionStart", "%6")
+    assert "old" in dash.runs.runs  # still working, so it is not the same work restarted
+    event("old", "Stop", "%6", last_assistant_message="Done.")
+    event("new", "UserPromptSubmit", "%6", prompt="again")
+    assert sorted(dash.runs.runs) == ["busy", "new"]

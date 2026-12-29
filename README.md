@@ -262,6 +262,8 @@ type `/hooks` in Codex once and approve the new hooks; Codex ignores them until 
   that you can open. What is left of each agent's plan is at the bottom.
 - **Resizing:** drag the line between the list and the chat. Double-click it to reset. Each browser
   remembers its own width.
+- **One session per pane:** when you start a new session in a tmux pane, the stopped one that was
+  there before leaves the list.
 - **Clearing:** a run that is not working leaves the list by itself after 7 days without activity,
   even if its session is still open. Its next prompt lists it again.
 - **Hiding and removing:** Hide moves a run into a folded "Hidden" section; it still sends alerts
