@@ -52,6 +52,7 @@
     </nav>
   </header>
   <div id="list" aria-label="Runs"></div>
+  <div id="divider" role="separator" aria-orientation="vertical" title="Drag to resize. Double-click to reset."></div>
   </section>
   <main>
     <p id="nothing">Choose a run to read it and reply</p>
@@ -73,6 +74,7 @@
         <div id="outcome" role="status"></div>
       </div>
       <form id="reply">
+        <button type="button" id="latest" hidden>↓ Latest</button>
         <p id="usage" class="dim"></p>
         <div class="box">
           <textarea id="text" rows="1" aria-label="Reply" placeholder="Reply to Claude"></textarea>

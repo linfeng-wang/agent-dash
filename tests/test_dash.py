@@ -262,15 +262,18 @@ async def test_muting_a_tmux_session(dash, cfg):
         assert [k for _, k in dash.runs.tick({}, "x")] == expected
 
 
-async def test_finished_runs_stay_while_the_session_is_open(dash):
+async def test_idle_runs_are_cleared_after_a_week(dash):
     run = await send(dash, "UserPromptSubmit", prompt="go")
-    await send(dash, "Stop", last_assistant_message="Done.")
     run["updated"] -= 10 * 24 * 3600
     dash.runs.tick({}, "x")
-    assert SID in dash.runs.runs
-    run["open"] = False
+    assert SID in dash.runs.runs  # still working, so it stays
+    await send(dash, "Stop", last_assistant_message="Done.")
+    run["updated"] -= 6 * 24 * 3600
     dash.runs.tick({}, "x")
-    assert SID not in dash.runs.runs
+    assert SID in dash.runs.runs  # finished, but not yet a week ago
+    run["updated"] -= 2 * 24 * 3600
+    dash.runs.tick({}, "x")
+    assert run["open"] and SID not in dash.runs.runs  # cleared although its session is open
 
 
 async def test_turning_alerts_off_for_one_device(dash, monkeypatch):
@@ -882,3 +885,16 @@ def test_the_status_line_keeps_yours(cfg, tmp_path, monkeypatch):
     assert shown.stdout == b"mine\n" and (tmp_path / "dash/status/abc.json").exists()
     hooks.uninstall()
     assert json.loads(settings.read_text()) == mine
+
+
+async def test_an_answer_carries_the_steps_that_led_to_it(dash):
+    run = await send(dash, "UserPromptSubmit", prompt="go")
+    await send(dash, "PreToolUse", tool_name="Bash", tool_input={"command": "ls"})
+    await send(dash, "PreToolUse", tool_name="Edit", tool_input={"file_path": "/w/app.py"})
+    await send(dash, "PreToolUse", tool_name="TodoWrite", tool_input={})  # the task list shows these
+    await send(dash, "PreToolUse", tool_name="Read", tool_input={"file_path": "/w/x.py"}, agent_id="a1")  # a subagent's
+    await send(dash, "Stop", last_assistant_message="Done.")
+    assert run["thread"][-1]["steps"] == [["command", "ls"], ["edit", "Editing app.py"]]
+    await send(dash, "UserPromptSubmit", prompt="again")
+    await send(dash, "Stop", last_assistant_message="Nothing to do.")
+    assert "steps" not in run["thread"][-1] and "steps" not in run["thread"][-2]

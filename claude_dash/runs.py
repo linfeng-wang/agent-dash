@@ -61,6 +61,13 @@ def describe(tool: str, args: dict) -> str:
     return one_line(known.get(tool) or f"Using {tool}")
 
 
+STEP_LIMIT = 80
+KINDS = {"Bash": "command", "shell": "command", "Read": "read", "Edit": "edit", "Write": "edit",
+         "NotebookEdit": "edit", "apply_patch": "edit", "Grep": "search", "Glob": "search",
+         "WebSearch": "search", "WebFetch": "read", "Agent": "agent", "Task": "agent"}
+QUIET_TOOLS = {"TaskCreate", "TaskUpdate", "TodoWrite", "update_plan"}  # the task list shows these
+
+
 def detail(tool: str, args: dict) -> str:
     """Exactly what you would be approving."""
     if tool in ("Bash", "apply_patch") and isinstance(args, dict):
@@ -92,8 +99,8 @@ class Runs:
             for name, value in (("hidden", False), ("question", ""), ("wrapped_up", False),
                                 ("tab", ""), ("agents", {}), ("agent_names", []), ("agents_left", False),
                                 ("agent", "claude"), ("model", None), ("effort", None),
-                                ("context", None), ("window", None)):
-                run.setdefault(name, value)
+                                ("context", None), ("window", None), ("steps", [])):
+                run.setdefault(name, value.copy() if isinstance(value, (list, dict)) else value)
             # Runs started from the dashboard cannot outlive it.
             if run["managed"]:
                 run["managed"] = False
@@ -116,6 +123,7 @@ class Runs:
                 "agents": {}, "agent_names": [], "agents_left": False,
                 "model": None, "effort": None,  # chosen on the dashboard; None is the agent's default
                 "context": None, "window": None,  # percent of the context window in use, and its size
+                "steps": [],  # [kind, what] for each tool used since your last message
             }
         return self.runs[run_id]
 
@@ -128,7 +136,10 @@ class Runs:
 
     def _say(self, run: dict, who: str, text: str) -> None:
         if text:
-            run["thread"].append({"who": who, "text": clip(text, MESSAGE_LIMIT), "at": time.time()})
+            said = {"who": who, "text": clip(text, MESSAGE_LIMIT), "at": time.time()}
+            if who != "you" and run["steps"]:
+                said["steps"], run["steps"] = run["steps"], []  # what it did to get to this answer
+            run["thread"].append(said)
             del run["thread"][:-THREAD_LIMIT]
 
     def _alert(self, run: dict, kind: str, delay: float = 0) -> None:
@@ -146,6 +157,7 @@ class Runs:
             run["agents"] = {i: a for i, a in run["agents"].items() if a["status"] == "running"}
         if prompt and from_you:
             run["title"] = run["title"] or one_line(prompt)
+            run["steps"] = []
             self._say(run, "you", prompt)
         run.update(turn_started=started, turn_ended=None, request=None,
                    alert=None, quiet=False, open=True, tool_seen=False,
@@ -216,6 +228,8 @@ class Runs:
                                        one_line(args.get("description"), 80)])
         if e.get("agent_id") and tool not in QUESTION_TOOLS:
             return  # shown on the agent's own line instead
+        if tool not in QUIET_TOOLS and tool not in QUESTION_TOOLS and len(run["steps"]) < STEP_LIMIT:
+            run["steps"].append([KINDS.get(tool, "tool"), one_line(describe(tool, args), 140)])
         if run["managed"]:
             if not run["request"]:
                 self._set(run, "running", describe(tool, args))
@@ -372,9 +386,11 @@ class Runs:
         """Spot crashed and quiet runs. Returns the alerts that are now due."""
         now, due = time.time(), []
         for run in list(self.runs.values()):
-            # A run stays listed while its session is open, however long ago it finished.
-            # The longer limit clears sessions on other machines that vanished silently.
-            if now - run["updated"] > KEEP_SECONDS * (8 if run["open"] else 1):
+            # A week without activity clears a run that is not working, even if its session is
+            # still open: its next prompt lists it again. The longer limit clears working runs
+            # on other machines that vanished silently.
+            working = run["status"] in ("running", "needs_you")
+            if now - run["updated"] > KEEP_SECONDS * (8 if working else 1):
                 del self.runs[run["id"]]
                 continue
             if run["host"] == here and not run["managed"]:

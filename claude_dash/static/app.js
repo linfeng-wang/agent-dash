@@ -62,9 +62,11 @@ function ago(seconds) {
   return `${Math.floor(seconds / 86400)} days`;
 }
 
+// How long a run has worked, or how long ago it stopped, in as few letters as possible.
 function timing(run) {
-  const now = Date.now() / 1000;
-  return run.turn_ended ? `${ago(now - run.turn_ended)} ago` : ago(now - run.turn_started);
+  const seconds = Math.max(0, Date.now() / 1000 - (run.turn_ended || run.turn_started));
+  return seconds < 60 ? `${Math.floor(seconds)}s` : seconds < 3600 ? `${Math.floor(seconds / 60)}m`
+    : seconds < 86400 ? `${Math.floor(seconds / 3600)}h` : `${Math.floor(seconds / 86400)}d`;
 }
 
 function place(run) {
@@ -74,12 +76,12 @@ function place(run) {
   return parts.join(" · ");
 }
 
-// Which program it is and its place in tmux come first, so a long name never cuts them off.
+// Which program it is, the name you scan for, then its place in tmux. Only the name is cut short.
 function nameOf(run) {
   const at = run.tmux;
   return el("span", { className: "name" },
-    el("span", { className: `by ${run.agent}` }, run.agent),
-    at ? el("span", { className: "at" }, el("span", {}, at.session), `:${at.window}.${at.pane}`) : null, run.name);
+    el("span", { className: `by ${run.agent}` }, run.agent), el("span", { className: "what" }, run.name),
+    at ? el("span", { className: "at" }, el("span", {}, at.session), `:${at.window}.${at.pane}`) : null);
 }
 
 // The folder, next to its name.
@@ -203,9 +205,22 @@ function row(run, open, mini = false) {
     tools(run, !mini),
     el("span", { className: "time" }, run.muted && !mini ? `Muted · ${timing(run)}` : timing(run)),
     stateLine(run),
+    isDone(run) ? lastLine(run) : null,
     agentList(run, mini ? "mini" : "list", mini && Object.values(run.agents).some((a) => a.status === "running")),
     progress(run),
     canDecide(run) ? decide(run) : null);
+}
+
+// The last line of a finished run's answer, so the list can be read without opening runs.
+function lastLine(run) {
+  const said = run.thread.at(-1);
+  if (!said || said.who === "you") return null;
+  // Prose only: code and diagrams say little in one line.
+  const line = said.text.replace(/^\s*(```|~~~)[\s\S]*?(^\s*\1.*$|(?![\s\S]))/gm, "").split("\n").map((l) => l.trim())
+    .filter((l) => l && !/^[|\s:-]+$|^[-*_]{3,}$/.test(l)).at(-1);
+  if (!line) return null;
+  return el("div", { className: "last" }, line.replace(/^([#>]+|[-*+]|\d+[.)])\s+/, "")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/\*+|`/g, "").replace(/^\|\s*|\s*\|$/g, ""));
 }
 
 function markDone(run) {
@@ -272,7 +287,7 @@ function rows() {
   const byMachine = $("group").value === "machine";
   const hidden = state.runs.filter((r) => r.hidden);
   const out = groups(state.runs.filter((r) => !r.hidden)).map(([name, runs]) =>
-    section(name, byMachine ? counts(runs) : "", runs));
+    section(name, byMachine ? counts(runs) : runs.length, runs));
   if (hidden.length) out.push(section("Hidden", counts(hidden), hidden, false));
   return out;
 }
@@ -301,6 +316,9 @@ function smallRow(run, open) {
     el("span", { className: "dot" }), nameOf(run), progress(run) || el("span"));
 }
 
+let showFinished = false;   // in the small window, finished runs are one line until you open it
+const draw_ = () => draw();
+
 function miniPage(open) {
   const shown = state.runs.filter((r) => !r.hidden);
   // Finished runs stay while their session is open, and for a while after it closes.
@@ -308,10 +326,23 @@ function miniPage(open) {
     .sort((a, b) => order(a) - order(b));
   const small = view === "small";
   const draw = (run) => (small ? smallRow(run, open) : row(run, open, true));
-  const hosts = [...new Set(current.map((r) => r.host))].sort((a, b) => (b === state.here) - (a === state.here));
+  // Runs that work or wait on you are listed. Finished ones fold into one line.
+  const active = current.filter((r) => order(r) < 2);
+  const finished = current.filter((r) => order(r) >= 2);
+  const hosts = [...new Set(active.map((r) => r.host))].sort((a, b) => (b === state.here) - (a === state.here));
   const list = hosts.length > 1
-    ? hosts.flatMap((host) => [...(host === state.here ? [] : [el("h3", {}, machine(host))]), ...current.filter((r) => r.host === host).map(draw)])
-    : current.map(draw);
+    ? hosts.flatMap((host) => [...(host === state.here ? [] : [el("h3", {}, machine(host))]), ...active.filter((r) => r.host === host).map(draw)])
+    : active.map(draw);
+  if (finished.length) {
+    list.push(el("button", { className: "fold", "aria-expanded": String(showFinished),
+      onclick: () => { showFinished = !showFinished; draw_(); } },
+      `${showFinished ? "▾" : "▸"} ${finished.length} finished`), ...(showFinished ? finished.map(draw) : []));
+  }
+  // What is left of each agent's plan, so you need not open the dashboard to know.
+  const left = Object.entries(state.usage || {}).filter(([, limits]) => limits.length).map(([agent, limits]) =>
+    el("div", { className: "left" }, el("span", { className: `by ${agent}` }, agent), ...limits.map((limit) =>
+      gauge(limit.name, limit.left, `${limit.left}%`, limit.left < 15,
+        `${limit.left}% of the ${limit.name} allowance left${limit.resets ? `. Resets ${clock(limit.resets)}` : ""}`))));
   const hidden = state.runs.filter((r) => r.hidden && STATUS[0][1](r)).length;
   return el("div", { className: `mini ${view}` },
     el("div", { className: "grip" }, el("span", { className: "grow machine" }, machine(state.here)),
@@ -320,6 +351,7 @@ function miniPage(open) {
     offline ? el("p", { className: "note" }, "Reconnecting…") : null,
     ...list,
     list.length ? null : el("p", { className: "note" }, "Nothing running"),
+    ...left,
     hidden ? el("p", { className: "note" }, `${hidden} hidden need${hidden > 1 ? "" : "s"} you`) : null);
 }
 
@@ -414,11 +446,14 @@ async function drawDiagrams() {
     document.head.append(el("script", { src: "/static/vendor/mermaid.min.js", onload: done, onerror: failed }));
   }).then(() => {
     const ink = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-    // The page's own greys, so a diagram looks like part of it.
+    // One scheme for every diagram: blue boxes, amber decisions and notes, green ends. See style.css.
     mermaid.initialize({ startOnLoad: false, securityLevel: "strict", htmlLabels: false, theme: "base",
-      themeVariables: { background: ink("--bg"), primaryColor: ink("--soft"), primaryTextColor: ink("--ink"),
-        primaryBorderColor: ink("--rest"), lineColor: ink("--rest"), secondaryColor: ink("--track"),
-        tertiaryColor: ink("--bg"), textColor: ink("--ink"), edgeLabelBackground: ink("--bg"),
+      themeVariables: { background: ink("--bg"), textColor: ink("--ink"), lineColor: ink("--d-line"),
+        primaryColor: ink("--d-box"), primaryBorderColor: ink("--d-box-edge"), primaryTextColor: ink("--ink"),
+        secondaryColor: ink("--d-ask"), secondaryBorderColor: ink("--d-ask-edge"), secondaryTextColor: ink("--ink"),
+        tertiaryColor: ink("--d-end"), tertiaryBorderColor: ink("--d-end-edge"), tertiaryTextColor: ink("--ink"),
+        noteBkgColor: ink("--d-ask"), noteBorderColor: ink("--d-ask-edge"), noteTextColor: ink("--ink"),
+        clusterBkg: ink("--soft"), clusterBorder: ink("--rest"), edgeLabelBackground: ink("--bg"),
         fontFamily: getComputedStyle(document.body).fontFamily, fontSize: "14px" } });
   });
   try { await mermaidLoading; } catch { return; }   // the code stays readable
@@ -431,6 +466,57 @@ async function drawDiagrams() {
     }
     if (pictures.has(source) && box.isConnected) show(box, source);
   }
+}
+
+const timeOf = (at) => new Date(at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+function dayOf(at) {
+  const when = new Date(at * 1000);
+  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(when).setHours(0, 0, 0, 0)) / 86400000);
+  return days === 0 ? "Today" : days === 1 ? "Yesterday"
+    : when.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+}
+
+// What the agent did before an answer, as one quiet line that opens into the list.
+function stepsLine(steps) {
+  const count = (kind, distinct) => (distinct ? new Set(steps.filter((s) => s[0] === kind).map((s) => s[1])).size
+    : steps.filter((s) => s[0] === kind).length);
+  const say = (n, one, many) => (n ? `${one} ${n} ${n === 1 ? many[0] : many[1]}` : null);
+  const parts = [say(count("command"), "ran", ["command", "commands"]), say(count("edit", true), "edited", ["file", "files"]),
+    say(count("read", true), "read", ["file", "files"]), say(count("search"), "searched", ["time", "times"]),
+    say(count("agent"), "started", ["agent", "agents"]), say(count("tool"), "used", ["other tool", "other tools"])]
+    .filter(Boolean).join(", ");
+  return el("details", { className: "steps" }, el("summary", {}, parts[0].toUpperCase() + parts.slice(1)),
+    el("ul", {}, ...steps.map(([, what]) => el("li", {}, what))));
+}
+
+const unfoldedAnswers = new Set();   // long answers you opened stay open
+function message(run, m, latest) {
+  const key = `${run.id}/${m.at}`;
+  const node = el("article", { className: `message ${m.who} from-${run.agent}`,
+      "aria-label": `${m.who === "you" ? "You" : agentName(run)}, ${clock(m.at)}` },
+    m.steps?.length ? stepsLine(m.steps) : null,
+    el("div", { className: "text" }, ...(m.who === "you" ? [m.text] : markdown(m.text))),
+    el("time", {}, timeOf(m.at)));
+  // An older answer that fills more than a screen is cut short, so the latest stays in view.
+  node.fold = () => {
+    if (latest || m.who === "you" || node.querySelector(".text").scrollHeight < 620) return;
+    const more = el("button", { type: "button", className: "quiet more", onclick: () => {
+      const open = node.classList.toggle("open");
+      more.textContent = open ? "Show less" : "Show more";
+      unfoldedAnswers[open ? "add" : "delete"](key);
+    } }, unfoldedAnswers.has(key) ? "Show less" : "Show more");
+    node.classList.add("long");
+    node.classList.toggle("open", unfoldedAnswers.has(key));
+    node.querySelector("time").before(more);
+  };
+  return node;
+}
+
+// A bar for one allowance or for the context window.
+function gauge(name, filled, words, low, title) {
+  const bar = el("i");
+  bar.style.setProperty("--v", `${Math.min(100, filled)}%`);
+  return el("span", { className: `meter${low ? " low" : ""}`, title }, name, bar, words);
 }
 
 function fitReply() {
@@ -473,10 +559,15 @@ function drawPanel() {
   const thread = `${run.id}/${run.thread.length}/${run.thread.at(-1)?.at}`;
   if (thread !== drawnThread) {
     drawnThread = thread;
-    $("thread").replaceChildren(...run.thread.map((m) => el("article", { className: `message ${m.who} from-${run.agent}`,
-        "aria-label": `${m.who === "you" ? "You" : agentName(run)}, ${clock(m.at)}`, title: clock(m.at) },
-      el("div", { className: "text" }, ...(m.who === "you" ? [m.text] : markdown(m.text))),
-      el("time", {}, clock(m.at)))));
+    const nodes = [];
+    // Days are marked once a thread reaches back before today.
+    const marked = run.thread.length && dayOf(run.thread[0].at) !== "Today";
+    run.thread.forEach((m, i) => {
+      if (marked && (!i || dayOf(m.at) !== dayOf(run.thread[i - 1].at))) nodes.push(el("div", { className: "day" }, dayOf(m.at)));
+      nodes.push(message(run, m, i === run.thread.length - 1));
+    });
+    $("thread").replaceChildren(...nodes);
+    nodes.forEach((node) => node.fold?.());
     drawDiagrams();
   }
   drawRequest(run);
@@ -486,9 +577,11 @@ function drawPanel() {
   $("outcome").replaceChildren(...outcome(run));
   const working = run.status === "running";
   // What is left of the plan for this agent, and how full this run's context is.
-  const left = (state.usage?.[run.agent] || []).map((limit) => el("span",
-    { title: limit.resets ? `Resets ${clock(limit.resets)}` : "" }, `${limit.name} ${limit.left}% left`));
-  if (run.context !== null && run.context !== undefined) left.push(el("span", {}, `context ${run.context}% used`));
+  const left = (state.usage?.[run.agent] || []).map((limit) => gauge(limit.name, limit.left, `${limit.left}% left`,
+    limit.left < 15, limit.resets ? `Resets ${clock(limit.resets)}` : ""));
+  if (run.context !== null && run.context !== undefined) {
+    left.push(gauge("context", run.context, `${run.context}% used`, run.context > 85, "How full this run's context is"));
+  }
   $("usage").replaceChildren(...left);
   $("reply").querySelector(".box").hidden = elsewhere;
   $("reply").classList.toggle("fixed", elsewhere);
@@ -503,7 +596,35 @@ function drawPanel() {
     : "Your reply is typed into its tmux pane. A model or effort you pick also becomes Claude's default.";
   fitReply();
   if (follow) chat.scrollTop = chat.scrollHeight;
+  showLatest();
 }
+
+function showLatest() {
+  const chat = $("chat");
+  $("latest").hidden = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 400;
+}
+$("chat").addEventListener("scroll", showLatest, { passive: true });
+$("latest").onclick = () => $("chat").scrollTo({ top: $("chat").scrollHeight, behavior: "smooth" });
+
+// Drag the line between the list and the chat to share the width differently.
+(() => {
+  const line = $("divider");
+  const set = (px) => (px ? $("app").style.setProperty("--side", `${px}px`) : $("app").style.removeProperty("--side"));
+  set(prefs.get("side", 0));
+  line.addEventListener("pointerdown", (down) => {
+    line.setPointerCapture(down.pointerId);
+    line.classList.add("dragging");
+    let px = 0;
+    const move = (e) => { px = Math.round(Math.max(240, Math.min(e.clientX, innerWidth - 380))); set(px); };
+    line.addEventListener("pointermove", move);
+    line.addEventListener("pointerup", () => {
+      line.removeEventListener("pointermove", move);
+      line.classList.remove("dragging");
+      if (px) prefs.set("side", px);
+    }, { once: true });
+  });
+  line.addEventListener("dblclick", () => { prefs.set("side", 0); set(0); });
+})();
 
 function select(id) {
   selected = id;

@@ -227,7 +227,8 @@ type `/hooks` in Codex once and approve the new hooks; Codex ignores them until 
   Left on "Model" or "Effort", nothing changes. For a Claude open in tmux the dashboard types `/model` or
   `/effort` into the pane, which also makes that choice Claude's default for new sessions. The model names
   for Claude are `claude_models` in `~/.config/claude-dash/config.json`; Codex's come from Codex itself.
-- **Diagrams:** a `mermaid` code block in an answer is drawn as a picture. Runs started from the dashboard
+- **Diagrams:** a `mermaid` code block in an answer is drawn as a picture, with blue boxes, amber
+  decisions and notes, and green start and end points. Runs started from the dashboard
   are told to use one for any diagram; in a terminal run, ask for "a mermaid diagram". Diagrams drawn
   with text characters stay as they are.
 - **Usage:** the line above the reply box shows what is left of your plan for that agent (the 5-hour and
@@ -248,6 +249,21 @@ type `/hooks` in Codex once and approve the new hooks; Codex ignores them until 
   This can misjudge, so "Mark as done" clears a question that needs no answer.
 - **Name:** each dashboard shows its machine's name, so two are easy to tell apart. Change it in Options.
 - **Grouping:** choose status or machine in Options. Click a heading to fold it.
+- **Reading:** answers sit in a centred column of about 70 characters. An older answer longer than a
+  screen is cut short with **Show more**. Tables may use the full width of the panel and keep their
+  header in view. A thread that reaches back before today is divided by day, and each message's
+  time shows when you point at it. **↓ Latest** appears when you scroll up.
+- **What it did:** above each answer, one line such as "Ran 4 commands, edited 2 files" opens into
+  the list of steps. Steps are recorded from the moment you install this version.
+- **The list:** a run that waits on you has an orange edge, and finished runs are greyer. A finished
+  run shows the last line of its answer. Times are short: `20m` is how long a run has worked, or
+  how long ago it stopped.
+- **The small window:** lists the runs that work or wait on you. Finished ones fold into one line
+  that you can open. What is left of each agent's plan is at the bottom.
+- **Resizing:** drag the line between the list and the chat. Double-click it to reset. Each browser
+  remembers its own width.
+- **Clearing:** a run that is not working leaves the list by itself after 7 days without activity,
+  even if its session is still open. Its next prompt lists it again.
 - **Hiding and removing:** Hide moves a run into a folded "Hidden" section; it still sends alerts
   unless you mute it. Remove takes a stopped run off the list until you next send it a prompt.
 - **Agents:** a run that uses several agents has a foldable list with a bar for each one. If it ends

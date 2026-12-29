@@ -87,6 +87,7 @@ class Usage:
         self.files: dict[str, Path] = {}    # run id -> its session file
         self.read: dict[str, float] = {}    # run id -> when the files were last changed
         self.looked: set[str] = set()       # closed runs are looked at once
+        self.tidied = 0.0
 
     def _file(self, run: dict) -> Path | None:
         if run["id"] not in self.files and re.fullmatch(r"[\w-]+", run["id"]):
@@ -98,6 +99,11 @@ class Usage:
 
     def refresh(self, runs: list[dict]) -> None:
         """Bring these runs' context figures, and each agent's allowances, up to date."""
+        if time.time() - self.tidied > 3600:  # what Claude said about runs long gone
+            self.tidied = time.time()
+            for old in (config.HOME / "status").glob("*.json"):
+                if time.time() - old.stat().st_mtime > 7 * 24 * 3600:
+                    old.unlink(missing_ok=True)
         for run in runs:
             if run["id"] in self.looked and not run["open"]:
                 continue
