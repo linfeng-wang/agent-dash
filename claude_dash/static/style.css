@@ -251,7 +251,12 @@ main { display: flex; min-width: 0; min-height: 0; }
 .math.display:not(:has(.katex)) { font: .9em/1.5 var(--mono); text-align: left; }
 .math .katex { font-size: 1.1em; }
 .math .katex-display { margin: .4em 0; }
-.picture { text-align: center; }
+.picture { text-align: center; cursor: zoom-in; }
+#zoom { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 3vmin;
+  background: var(--bg); cursor: zoom-out; }
+#zoom svg { width: 100%; height: 100%; max-width: none; }
+#zoom::after { content: "✕"; position: fixed; top: max(14px, env(safe-area-inset-top)); right: 18px; color: var(--dim);
+  font-size: 18px; }
 .picture svg { display: block; margin: 0 auto; }
 table { border-collapse: collapse; font-size: 15px; line-height: 1.5; }
 th, td { padding: 7px 12px 7px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top;
@@ -267,7 +272,8 @@ th, td { padding: 7px 12px 7px 0; border-bottom: 1px solid var(--line); text-ali
   line-height: 1.6; }
 .send { flex: none; width: 34px; padding: 0; border-radius: 50%; font-size: 17px; }
 #usage { display: flex; flex-wrap: wrap; gap: 2px 20px; margin: 0 4px 8px; font-size: 13px; }
-.meter { display: inline-flex; align-items: center; gap: 7px; }
+.meter { display: inline-flex; align-items: center; gap: 7px; white-space: pre; }
+.meter .wordy { margin: 0 -7px; }
 .meter i { width: 52px; height: 4px; border-radius: 2px;
   background: linear-gradient(to right, var(--rest) var(--v), var(--track) var(--v)); }
 .meter.low { color: var(--need-text); }
@@ -377,6 +383,31 @@ dialog .bar { justify-content: flex-end; margin-top: 18px; }
   #reply { padding-left: 12px; padding-right: 12px; }
   .message.you .text { max-width: 92%; }
   #agents .agent { grid-template-columns: minmax(0, 1fr) 90px 62px; }
+
+  /* One row on top: back, the name, then the actions. Everything you tap is finger sized. */
+  #panel .top { padding: 6px 12px 4px; }
+  #panel .top .bar { flex-wrap: nowrap; gap: 2px; align-items: center; }
+  #panel .top .grow { flex: 1 1 0; min-width: 0; }
+  #panel h2 { display: block; white-space: nowrap; text-overflow: ellipsis; font-size: 16px; }
+  #back { order: -1; margin: 0; width: 40px; font-size: 0; }
+  #back::before { content: "‹"; font-size: 30px; line-height: 1; }
+  #where { padding: 0 6px 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; }
+  #panel .tools { gap: 0; }
+  #panel .tools button, #back, #stop, #side header .quiet { min-height: 44px; padding: 0 9px; }
+  header nav { gap: 2px; }
+  /* Below 16px, an iPhone zooms the whole page when you tap a menu. */
+  .pick { min-height: 44px; font-size: 16px; }
+  .switch { min-height: 44px; }
+  .under { gap: 0 14px; margin-top: 2px; }
+  /* The allowances share one row: "63% · 16:10". */
+  #usage { flex-wrap: nowrap; gap: 14px; overflow-x: auto; font-size: 12px; scrollbar-width: none; }
+  .meter { gap: 5px; }
+  .meter i { width: 30px; }
+  .meter .wordy { margin: 0 -5px; font-size: 0; }
+  .meter .wordy::before { content: " · "; font-size: 12px; }
+  /* A diagram opens tall enough to read. Drag to move around it, pinch to zoom. */
+  #zoom { display: block; overflow: auto; padding: 44px 12px 12px; }
+  #zoom svg { width: auto; height: 72vh; min-width: 100%; }
 }
 /* Without a mouse there is nothing to point with, so these live in the open run. */
 @media (hover: none) {

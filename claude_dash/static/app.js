@@ -432,6 +432,28 @@ function fill(menu, label, values, value) {
   menu.hidden = !values.length;
 }
 
+// Double-click a diagram to see it at the size of the window. A click or Escape closes it.
+function enlarge(picture) {
+  const drawing = picture.querySelector("svg")?.cloneNode(true);
+  if (!drawing) return;
+  drawing.removeAttribute("width");
+  drawing.removeAttribute("height");
+  drawing.style.maxWidth = "none";   // the rest of its style carries the diagram's colours
+  const close = () => { view.remove(); document.removeEventListener("keydown", onKey); };
+  const onKey = (event) => { if (event.key === "Escape") close(); };
+  const view = el("div", { id: "zoom", className: "picture", onclick: close, title: "Click or press Escape to close" });
+  view.append(drawing);
+  document.addEventListener("keydown", onKey);
+  document.body.append(view);
+}
+const touch = matchMedia("(hover: none)").matches;   // a phone: one tap is enough
+document.addEventListener(touch ? "click" : "dblclick", (event) => {
+  const picture = event.target.closest?.(".picture");
+  if (!picture || picture.id === "zoom") return;
+  getSelection()?.removeAllRanges();   // a double-click also selects a word
+  enlarge(picture);
+});
+
 // Draws LaTeX as equations. KaTeX loads with the first one. What it can't read stays as text.
 let katexLoading = null;
 async function drawMath() {
@@ -549,7 +571,7 @@ function resetAt(at) {
 function gauge(name, filled, words, low, title) {
   const bar = el("i");
   bar.style.setProperty("--v", `${Math.min(100, filled)}%`);
-  return el("span", { className: `meter${low ? " low" : ""}`, title }, name, bar, words);
+  return el("span", { className: `meter${low ? " low" : ""}`, title }, name, bar, ...[words].flat());
 }
 
 function fitReply() {
@@ -565,8 +587,12 @@ function drawPanel() {
   if (!run) { drawnRun = null; return; }
   const chat = $("chat");
   const switched = drawnRun !== run.id;
-  // Follow new messages, unless you have scrolled up to read.
-  const follow = switched || chat.scrollHeight - chat.scrollTop - chat.clientHeight < 80;
+  // Follow new messages only while you are at the bottom. If you have scrolled up to read, stay put.
+  const follow = switched || atBottom;
+  // Where you are reading: the first message in view, and how far down the screen it starts.
+  const edge = () => chat.getBoundingClientRect().top;
+  const reading = [...$("thread").children].findIndex((node) => node.getBoundingClientRect().bottom > edge());
+  const offset = reading < 0 ? 0 : $("thread").children[reading].getBoundingClientRect().top - edge();
   if (switched) {
     drawnRun = run.id;
     $("text").value = drafts[run.id] || "";
@@ -601,6 +627,9 @@ function drawPanel() {
   const thread = `${run.id}/${run.thread.length}/${run.thread.at(-1)?.at}`;
   if (thread !== drawnThread) {
     drawnThread = thread;
+    // The answer you may be reading is no longer the latest: don't fold it under you.
+    if (!follow && drawnLatest) unfoldedAnswers.add(drawnLatest);
+    drawnLatest = `${run.id}/${run.thread.at(-1)?.at}`;
     const nodes = [];
     // Days are marked once a thread reaches back before today.
     const marked = run.thread.length && dayOf(run.thread[0].at) !== "Today";
@@ -621,7 +650,8 @@ function drawPanel() {
   const working = run.status === "running";
   // What is left of the plan for this agent, and how full this run's context is.
   const left = (state.usage?.[run.agent] || []).map((limit) => gauge(limit.name, limit.left,
-    `${limit.left}% left${limit.resets ? ` · resets ${resetAt(limit.resets)}` : ""}`,
+    [`${limit.left}%`, el("span", { className: "wordy" }, limit.resets ? " left · resets " : " left"),
+      limit.resets ? resetAt(limit.resets) : ""],
     limit.left < 15, limit.resets ? `Resets ${clock(limit.resets)}` : ""));
   if (run.context !== null && run.context !== undefined) {
     left.push(gauge("context", run.context, `${run.context}% used`, run.context > 85, "How full this run's context is"));
@@ -639,12 +669,18 @@ function drawPanel() {
     : run.agent === "codex" ? "Your reply is typed into its tmux pane."
     : "Your reply is typed into its tmux pane. A model or effort you pick also becomes Claude's default.";
   fitReply();
+  const same = $("thread").children[reading];
   if (follow) chat.scrollTop = chat.scrollHeight;
+  else if (same) chat.scrollTop += same.getBoundingClientRect().top - edge() - offset;
+  if (follow) atBottom = true;
   showLatest();
 }
 
+let atBottom = true;     // whether you are reading the newest lines
+let drawnLatest = null;
 function showLatest() {
   const chat = $("chat");
+  atBottom = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 40;
   $("latest").hidden = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 400;
 }
 $("chat").addEventListener("scroll", showLatest, { passive: true });
@@ -877,6 +913,15 @@ function showLogin() {
   $("login").hidden = false;
 }
 
+// A page left open would keep running old code after an update. It loads the new version by
+// itself, but never while you have something typed.
+let build = null;
+function renew() {
+  build ??= state.build;
+  const typing = Object.values(drafts).some(Boolean) || document.querySelector("dialog[open]");
+  if (state.build && state.build !== build && !typing) location.reload();
+}
+
 function connect() {
   $("login").hidden = true;
   $("app").hidden = false;
@@ -885,6 +930,7 @@ function connect() {
     $("offline").hidden = true;
     offline = false;
     state = JSON.parse(event.data);
+    renew();
     draw();
   };
   stream.onerror = async () => {

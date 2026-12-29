@@ -18,6 +18,11 @@ from .runner import Runner
 from .runs import Runs
 
 STATIC = Path(__file__).parent / "static"
+
+
+def built() -> int:
+    """When the page's files last changed, so an open page can tell that it is out of date."""
+    return max((int(path.stat().st_mtime) for path in STATIC.glob("*.*")), default=0)
 # Only for ./dash on this machine, so a lost phone can't let another one in.
 OWNER_ONLY = {"/api/phones/code", "/api/phones/off", "/api/new-key"}
 PUBLIC = {"/", "/window", "/sw.js", "/manifest.json", "/api/login"}
@@ -274,7 +279,7 @@ class Dashboard:
                     data = {"here": self.cfg["host_name"],
                             "name": self.cfg.get("label") or self.cfg["host_name"], "runs": self.runs.view(),
                             "muted": sorted(self.runs.muted), "models": models.offered(self.cfg), "usage": self.usage.view(),
-                            "window": bool(self.windows), "wanted": self.wanted, "me": me,
+                            "build": built(), "window": bool(self.windows), "wanted": self.wanted, "me": me,
                             "phones": [{k: p[k] for k in ("id", "name", "seen")} for p in self.phones.list]}
                     await response.write(f"data: {json.dumps(data)}\n\n".encode())
                     await asyncio.sleep(0.2)  # group bursts of changes

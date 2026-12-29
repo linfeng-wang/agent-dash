@@ -240,6 +240,12 @@ type `/hooks` in Codex once and approve the new hooks; Codex ignores them until 
   Left on "Model" or "Effort", nothing changes. For a Claude open in tmux the dashboard types `/model` or
   `/effort` into the pane, which also makes that choice Claude's default for new sessions. The model names
   for Claude are `claude_models` in `~/.config/claude-dash/config.json`; Codex's come from Codex itself.
+- **Enlarging a diagram:** double-click a diagram to see it at the size of the window. Click it or
+  press Escape to close it. On a phone, tap it once; drag to move around it and pinch to zoom.
+- **Staying where you read:** new lines scroll into view only while you are at the bottom of a run.
+  If you have scrolled up, the page stays put and `↓ Latest` takes you down.
+- **Updates:** a page left open loads a new version of the dashboard by itself, unless you have
+  something typed.
 - **Equations:** LaTeX in an answer is drawn as an equation: `\( … \)` and `$ … $` inside a line,
   `\[ … \]` and `$$ … $$` set out by themselves, and a `latex` or `math` code block. A price such
   as `$5` is left alone. What KaTeX cannot read stays as text. Point at an equation to see its LaTeX.
