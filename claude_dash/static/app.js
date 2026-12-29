@@ -484,10 +484,19 @@ function drawPanel() {
   const elsewhere = run.host !== state.here;
   $("outcome").className = run.status;
   $("outcome").replaceChildren(...outcome(run));
-  $("reply").hidden = ["running", "needs_you"].includes(run.status);
+  const working = run.status === "running";
+  // What is left of the plan for this agent, and how full this run's context is.
+  const left = (state.usage?.[run.agent] || []).map((limit) => el("span",
+    { title: limit.resets ? `Resets ${clock(limit.resets)}` : "" }, `${limit.name} ${limit.left}% left`));
+  if (run.context !== null && run.context !== undefined) left.push(el("span", {}, `context ${run.context}% used`));
+  $("usage").replaceChildren(...left);
   $("reply").querySelector(".box").hidden = elsewhere;
   $("reply").classList.toggle("fixed", elsewhere);
+  const inPane = run.open && run.pid && run.tmux;
   $("hint").textContent = elsewhere ? `This run is on ${run.host}, so reply there.`
+    : run.status === "needs_you" ? "Answer the request above first."
+    : working ? (inPane ? `${agentName(run)} is working. It takes your message in when it is ready.`
+      : `${agentName(run)} is working. You can reply when it stops.`)
     : !run.open || !run.pid ? ""
     : !run.tmux ? "This run is still open elsewhere, so your reply continues in a copy."
     : run.agent === "codex" ? "Your reply is typed into its tmux pane."

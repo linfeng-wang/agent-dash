@@ -45,8 +45,15 @@ class Runner:
         """
         if run["host"] != self.here:
             raise Refused(f"This run lives on {run['host']}, so reply there")
-        if run["id"] in self.jobs or run["status"] in ("running", "needs_you"):
-            raise Refused(f"{run['agent'].capitalize()} is still working on this run")
+        if run["status"] == "needs_you":  # typed text could answer the request by accident
+            raise Refused("Answer its request first")
+        if run["id"] in self.jobs or run["status"] == "running":
+            # An agent in a terminal takes a message in while it works. One we run does not.
+            in_pane = pid is not None and run["tmux"] and await tmux.claude_is_in_pane(run["tmux"], pid)
+            if run["id"] in self.jobs or not in_pane:
+                raise Refused(f"{run['agent'].capitalize()} is still working on this run")
+            await self._type(run, {}, prompt)
+            return run["id"]
         if not Path(run["cwd"]).is_dir():
             raise Refused(f"The folder {run['cwd']} no longer exists")
         if run["agent"] == "codex":

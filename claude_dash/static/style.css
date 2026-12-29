@@ -213,6 +213,8 @@ th, td { padding: 7px 12px 7px 0; border-bottom: 1px solid var(--line); text-ali
 #reply textarea { flex: 1; min-height: 36px; padding: 5px 8px; border: 0; outline: 0; background: none; resize: none;
   line-height: 1.6; }
 .send { flex: none; width: 34px; padding: 0; border-radius: 50%; font-size: 17px; }
+#usage { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 0 4px 8px; font-size: 13px; }
+#usage:empty { display: none; }
 .under { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; margin: 8px 4px 0; }
 .pick { padding: 0; border: 0; background: none; color: var(--dim); font-size: 14px; cursor: pointer; }
 .pick:hover { color: var(--ink); }

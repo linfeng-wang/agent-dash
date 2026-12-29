@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from claude_dash import config, hooks, models, names, phones, push, questions, runner, server, tmux
+from claude_dash import config, hooks, models, names, phones, push, questions, runner, server, tmux, usage
 
 SID = "11111111-1111-1111-1111-111111111111"
 
@@ -830,3 +830,55 @@ def test_codex_hooks(cfg, tmp_path, monkeypatch):
     assert after["SessionEnd"][0]["hooks"][0]["timeout"] == 3
     hooks.uninstall()
     assert json.loads(codex.read_text()) == before
+
+
+def test_usage_and_context(cfg, tmp_path, monkeypatch):
+    # Codex writes both allowances and its context into the session file.
+    count = {"type": "token_count", "info": {"last_token_usage": {"total_tokens": 95_000}, "model_context_window": 475_000},
+             "rate_limits": {"primary": {"used_percent": 37.0, "window_minutes": 300, "resets_at": time.time() + 60},
+                             "secondary": {"used_percent": 6.0, "window_minutes": 10080, "resets_at": 1}}}
+    folder = tmp_path / "codex/sessions/2026/12/29"
+    folder.mkdir(parents=True)
+    (folder / f"rollout-2026-12-29T11-15-15-{SID}.jsonl").write_text(
+        json.dumps({"payload": {"type": "other"}}) + "\n" + json.dumps({"payload": count}) + "\nnot json\n")
+    seen = usage.Usage()
+    codex = {"id": SID, "agent": "codex", "open": True, "window": None}
+    seen.refresh([codex])
+    assert codex["context"] == 20
+    # An allowance that has reset since it was read says nothing, so it is left out.
+    assert [(limit["name"], limit["left"]) for limit in seen.view()["codex"]] == [("5 hours", 63)]
+
+    # Claude tells only its status line, which status.sh keeps in a file.
+    hooks.install("http://127.0.0.1:1", "key", "vm")
+    told = {"session_id": "abc-1", "context_window": {"total_input_tokens": 250_000, "context_window_size": 1_000_000},
+            "rate_limits": {"five_hour": {"used_percentage": 23.5, "resets_at": time.time() + 60},
+                            "seven_day": {"used_percentage": 41.2}}}
+    subprocess.run([str(config.HOME / "status.sh")], input=json.dumps(told).encode(), check=True)
+    claude = {"id": "abc-1", "agent": "claude", "open": True, "window": None}
+    seen.refresh([claude])
+    assert claude["context"] == 25
+    assert [(limit["name"], limit["left"]) for limit in seen.view()["claude"]] == [("5 hours", 76), ("week", 59)]
+
+    # Without a status line the session file gives the tokens, and a hook gave the window's size.
+    (tmp_path / "claude/projects/p").mkdir(parents=True)
+    (tmp_path / "claude/projects/p/abc-2.jsonl").write_text(json.dumps({"type": "assistant", "message": {"usage": {
+        "input_tokens": 2, "cache_read_input_tokens": 99_998, "cache_creation_input_tokens": 0}}}) + "\n")
+    plain = {"id": "abc-2", "agent": "claude", "open": True, "window": 500_000}
+    seen.refresh([plain])
+    assert plain["context"] == 20
+
+
+def test_the_status_line_keeps_yours(cfg, tmp_path, monkeypatch):
+    settings = tmp_path / "claude/settings.json"
+    settings.parent.mkdir()
+    mine = {"statusLine": {"type": "command", "command": "echo mine", "padding": 2}}
+    settings.write_text(json.dumps(mine))
+    monkeypatch.setattr(hooks, "SCRIPT", tmp_path / "dash/hook.sh")
+    hooks.install("http://127.0.0.1:1", "key", "vm")
+    hooks.install("http://127.0.0.1:1", "key", "vm")  # twice must not lose yours
+    line = json.loads(settings.read_text())["statusLine"]
+    assert "status.sh" in line["command"] and line["padding"] == 2
+    shown = subprocess.run(["sh", "-c", line["command"]], input=b'{"session_id": "abc"}', capture_output=True)
+    assert shown.stdout == b"mine\n" and (tmp_path / "dash/status/abc.json").exists()
+    hooks.uninstall()
+    assert json.loads(settings.read_text()) == mine

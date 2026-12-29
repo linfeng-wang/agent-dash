@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import web
 
-from . import config, models, names, phones, push, tmux
+from . import config, models, names, phones, push, tmux, usage
 from .approvals import Approvals, Refused
 from .runner import Runner
 from .runs import Runs
@@ -60,6 +60,7 @@ class Dashboard:
         self.approvals = Approvals(self.runs, self.changed)
         self.runner = Runner(self.runs, self.approvals, cfg["host_name"], self.changed)
         self.tabs = names.Tabs()
+        self.usage = usage.Usage()
         self.unsaved = False
         self.closing = False
         if config.STATE.exists():
@@ -85,12 +86,14 @@ class Dashboard:
         """Every two seconds: look for trouble, send alerts, save."""
         while True:
             try:
-                before = json.dumps(self.runs.view())
+                before = json.dumps([self.runs.view(), self.usage.view()])
                 live = self.live()
                 await asyncio.to_thread(self.name_tabs, live)
+                await asyncio.to_thread(self.usage.refresh, [
+                    r for r in self.runs.runs.values() if r["host"] == self.cfg["host_name"]])
                 await self.follow_panes(live)
                 due = self.runs.tick(live, self.cfg["host_name"])
-                if json.dumps(self.runs.view()) != before:
+                if json.dumps([self.runs.view(), self.usage.view()]) != before:
                     self.changed()
                 for run, kind in due:
                     await self.alert(push.message(run, kind))
@@ -270,7 +273,7 @@ class Dashboard:
                         break  # signed out since this page was opened
                     data = {"here": self.cfg["host_name"],
                             "name": self.cfg.get("label") or self.cfg["host_name"], "runs": self.runs.view(),
-                            "muted": sorted(self.runs.muted), "models": models.offered(self.cfg),
+                            "muted": sorted(self.runs.muted), "models": models.offered(self.cfg), "usage": self.usage.view(),
                             "window": bool(self.windows), "wanted": self.wanted, "me": me,
                             "phones": [{k: p[k] for k in ("id", "name", "seen")} for p in self.phones.list]}
                     await response.write(f"data: {json.dumps(data)}\n\n".encode())

@@ -1,0 +1,130 @@
+"""How much of the plan and of the context window is used, read from each agent's own files."""
+import json
+import re
+import time
+from pathlib import Path
+
+from . import config
+
+
+
+def _status(run_id: str) -> Path:
+    """What Claude Code last told its status line about this run, kept by status.sh."""
+    return config.HOME / "status" / f"{run_id}.json"
+
+
+def _last(path: Path, wanted, size: int = 400_000):
+    """The newest entry in a session file that wanted() accepts. Reads only the end of the file."""
+    with path.open("rb") as file:
+        file.seek(max(0, path.stat().st_size - size))
+        lines = file.read().splitlines()
+    for line in reversed(lines):
+        try:
+            found = wanted(json.loads(line))
+        except (ValueError, AttributeError, TypeError, KeyError):
+            continue  # a cut-off first line, or an entry of another kind
+        if found:
+            return found
+    return None
+
+
+def _window(minutes: int) -> str:
+    return {300: "5 hours", 10080: "week"}.get(minutes) or (
+        f"{round(minutes / 1440)} days" if minutes >= 2880 else f"{round(minutes / 60)} hours")
+
+
+def _limit(name: str, used: float, resets) -> dict:
+    return {"name": name, "left": max(0, round(100 - used)), "resets": resets}
+
+
+def codex(path: Path) -> tuple[list | None, int | None]:
+    """(what is left of each allowance, percent of the context window in use)."""
+    def count(entry):
+        return entry["payload"] if entry["payload"]["type"] == "token_count" else None
+    found = _last(path, count)
+    if not found:
+        return None, None
+    windows = [(found.get("rate_limits") or {}).get(name) for name in ("primary", "secondary")]
+    limits = [_limit(_window(w["window_minutes"]), w["used_percent"], w.get("resets_at")) for w in windows if w]
+    info = found.get("info") or {}
+    size = info.get("model_context_window")
+    context = round(100 * info["last_token_usage"]["total_tokens"] / size) if size else None
+    return limits or None, context
+
+
+def claude_tokens(path: Path) -> int | None:
+    """The tokens Claude's last answer had in its context."""
+    def tokens(entry):
+        if entry["type"] != "assistant" or entry.get("isSidechain"):
+            return None
+        used = entry["message"]["usage"]
+        return sum(used.get(name) or 0 for name in (
+            "input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")) or None
+    return _last(path, tokens)
+
+
+def claude_status(run_id: str) -> tuple[list | None, int | None]:
+    """The same two, from what Claude Code last told its status line about this run."""
+    try:
+        told = json.loads(_status(run_id).read_text())
+    except (OSError, ValueError):
+        return None, None
+    names = {"five_hour": "5 hours", "seven_day": "week"}
+    limits = []
+    for key, value in (told.get("rate_limits") or {}).items():
+        if isinstance(value, dict) and value.get("used_percentage") is not None:
+            name = names.get(key) or key.removeprefix("seven_day_").replace("_", " ") + " week"
+            limits.append(_limit(name, value["used_percentage"], value.get("resets_at")))
+    # Of the whole window. Claude's own percentage is of the part before it compacts.
+    window = told.get("context_window") or {}
+    tokens, size = window.get("total_input_tokens"), window.get("context_window_size")
+    return limits or None, round(100 * tokens / size) if tokens and size else None
+
+
+class Usage:
+    def __init__(self):
+        self.limits: dict[str, dict] = {}   # agent -> {"limits": [...], "at": when read}
+        self.files: dict[str, Path] = {}    # run id -> its session file
+        self.read: dict[str, float] = {}    # run id -> when the files were last changed
+        self.looked: set[str] = set()       # closed runs are looked at once
+
+    def _file(self, run: dict) -> Path | None:
+        if run["id"] not in self.files and re.fullmatch(r"[\w-]+", run["id"]):
+            found = (config.CODEX_HOME / "sessions").glob(f"*/*/*/rollout-*{run['id']}.jsonl") \
+                if run["agent"] == "codex" else (config.CLAUDE_HOME / "projects").glob(f"*/{run['id']}.jsonl")
+            for path in found:
+                self.files[run["id"]] = path
+        return self.files.get(run["id"])
+
+    def refresh(self, runs: list[dict]) -> None:
+        """Bring these runs' context figures, and each agent's allowances, up to date."""
+        for run in runs:
+            if run["id"] in self.looked and not run["open"]:
+                continue
+            self.looked.add(run["id"])
+            try:
+                path = self._file(run)
+                status = _status(run["id"])
+                changed = max((p.stat().st_mtime for p in (path, status) if p and p.exists()), default=0)
+                if not changed or changed == self.read.get(run["id"]):
+                    continue
+                self.read[run["id"]] = changed
+                if run["agent"] == "codex":
+                    limits, context = codex(path) if path else (None, None)
+                else:
+                    limits, context = claude_status(run["id"])
+                    if context is None and path:   # no status line: the size of the window is a guess
+                        tokens = claude_tokens(path)
+                        size = run["window"] or (1_000_000 if (tokens or 0) > 200_000 else 200_000)
+                        context = round(100 * tokens / size) if tokens else None
+                run["context"] = context
+                if limits and changed >= self.limits.get(run["agent"], {}).get("at", 0):
+                    self.limits[run["agent"]] = {"limits": limits, "at": changed}
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+
+    def view(self) -> dict:
+        """Allowances that have not reset since they were read."""
+        now = time.time()
+        return {agent: [limit for limit in seen["limits"] if not limit["resets"] or limit["resets"] > now]
+                for agent, seen in self.limits.items()}

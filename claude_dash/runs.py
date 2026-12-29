@@ -91,7 +91,8 @@ class Runs:
             # These may be missing if an older version saved the run.
             for name, value in (("hidden", False), ("question", ""), ("wrapped_up", False),
                                 ("tab", ""), ("agents", {}), ("agent_names", []), ("agents_left", False),
-                                ("agent", "claude"), ("model", None), ("effort", None)):
+                                ("agent", "claude"), ("model", None), ("effort", None),
+                                ("context", None), ("window", None)):
                 run.setdefault(name, value)
             # Runs started from the dashboard cannot outlive it.
             if run["managed"]:
@@ -114,6 +115,7 @@ class Runs:
                 "hidden": False, "question": "", "wrapped_up": False,
                 "agents": {}, "agent_names": [], "agents_left": False,
                 "model": None, "effort": None,  # chosen on the dashboard; None is the agent's default
+                "context": None, "window": None,  # percent of the context window in use, and its size
             }
         return self.runs[run_id]
 
@@ -178,6 +180,7 @@ class Runs:
             return
         run = self.get(run_id, host, e.get("cwd") or "", agent)
         run["tmux"] = tmux or run["tmux"]
+        run["window"] = (e.get("context_window") or {}).get("context_window_size") or run["window"]
         if run["agent"] == "codex" and pid and name != "SessionEnd":
             run["pid"] = pid  # Codex keeps no list of open sessions, so its hook says who it is
         from_subagent = bool(e.get("agent_id"))
