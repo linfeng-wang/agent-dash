@@ -97,6 +97,7 @@ class Dashboard:
                 await asyncio.to_thread(self.usage.refresh, [
                     r for r in self.runs.runs.values() if r["host"] == self.cfg["host_name"]])
                 await self.follow_panes(live)
+                await self.drop_passed_requests()
                 due = self.runs.tick(live, self.cfg["host_name"])
                 if json.dumps([self.runs.view(), self.usage.view()]) != before:
                     self.changed()
@@ -126,6 +127,19 @@ class Dashboard:
                 title = (self.tabs.codex(run["id"]) if run["agent"] == "codex" else
                          self.tabs.title(run["id"], live.get(run["id"], {}).get("name", "")))
                 run["tab"] = title or run["tab"]
+
+    async def drop_passed_requests(self) -> None:
+        """Codex announces a permission request, then often runs the command without asking.
+
+        It says nothing more until the command ends, so look at its pane: a command in
+        progress means nobody is waiting for you.
+        """
+        for run in self.runs.runs.values():
+            request = run["request"]
+            if (run["agent"] == "codex" and request and request.get("passive") and run["tmux"]
+                    and run["host"] == self.cfg["host_name"] and await tmux.shows_working(run["tmux"])):
+                self.runs.answered(run)
+                run["activity"] = request["summary"]
 
     async def follow_panes(self, live: dict[str, dict]) -> None:
         """Keep each run's place in tmux right as windows are moved, closed or renamed."""

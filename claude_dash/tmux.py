@@ -63,6 +63,17 @@ async def claude_is_in_pane(where: dict, pid: int) -> bool:
     return in_mode == "0" and in_front and pane_tty.removeprefix("/dev/") == tty.removeprefix("/dev/")
 
 
+def working(screen: str) -> bool:
+    """Whether a Codex pane shows a command in progress, which it does not while it waits for you."""
+    last = "\n".join([line for line in screen.splitlines() if line.strip()][-15:])
+    return "esc to interrupt" in last and re.search(r"\bRunning \S", last) is not None
+
+
+async def shows_working(where: dict) -> bool:
+    screen = await _output("tmux", "-S", where["socket"], "capture-pane", "-p", "-t", where["pane_id"])
+    return working(screen or "")
+
+
 async def press_escape(where: dict) -> bool:
     """Press Escape in the pane, which stops what the agent is doing and keeps the session."""
     return await _output("tmux", "-S", where["socket"], "send-keys", "-t", where["pane_id"], "Escape") is not None

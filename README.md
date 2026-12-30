@@ -264,6 +264,8 @@ type `/hooks` in Codex once and approve the new hooks; Codex ignores them until 
   Code tells only its status line, so the install adds a silent status line that saves them; if you already
   had a status line, it still shows. The numbers appear after the run's next answer, and only for runs on
   the dashboard's own machine.
+- **Copying:** every message, yours and the agent's, has a **Copy** button beside its time. It copies
+  the whole message as it was written. A code block keeps its own Copy button.
 - **Stopping:** while a run works and the reply box is empty, the send button becomes a stop button
   (`■`). In a tmux pane it presses Escape, as you would in the terminal: the agent stops what it is
   doing, the session stays open, and you can send the corrected message. Enter never stops a run.

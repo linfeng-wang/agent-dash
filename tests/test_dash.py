@@ -952,6 +952,31 @@ echo '{"type":"item.completed","item":{"type":"agent_message","text":"All done."
     assert (tmp_path / "codex.prompt").read_text() == "go"
 
 
+def test_a_codex_pane_that_is_working():
+    busy = ("• I am setting it up.\n    ▸ 17 tool calls · Running env RUNS_DIR=/x python - <<'PY'\n"
+            "• Locating checkpoint path (4m 47s • esc to interrupt)\n› Ask Codex to do anything\n")
+    assert tmux.working(busy)
+    assert not tmux.working("• Done.\n› Ask Codex to do anything\n")
+    # Thinking without a command in progress could still be a prompt, so the request stays.
+    assert not tmux.working("• Thinking (12s • esc to interrupt)\n")
+
+
+async def test_a_codex_request_that_ran_anyway_is_dropped(dash, tmp_path, monkeypatch):
+    codex = {**dash.reporter, "X-Dash-Agent": "codex", "X-Dash-Tmux": "%1:0:5.0:node", "X-Dash-Socket": "/s"}
+    event = {"session_id": SID, "cwd": str(tmp_path), "hook_event_name": "UserPromptSubmit", "prompt": "go"}
+    await dash.client.post("/api/event", json=event, headers=codex)
+    await dash.client.post("/api/event", headers=codex, json={
+        **event, "hook_event_name": "PermissionRequest", "tool_name": "Bash", "tool_input": {"command": "make"}})
+    run = dash.runs.runs[SID]
+    assert run["status"] == "needs_you"
+    monkeypatch.setattr(tmux, "shows_working", lambda where: asyncio.sleep(0, False))
+    await dash.drop_passed_requests()
+    assert run["status"] == "needs_you"   # a real prompt stays
+    monkeypatch.setattr(tmux, "shows_working", lambda where: asyncio.sleep(0, True))
+    await dash.drop_passed_requests()
+    assert run["status"] == "running" and run["request"] is None
+
+
 async def test_stopping_a_run_in_a_tmux_pane(dash, tmp_path, monkeypatch):
     event = {"session_id": SID, "cwd": str(tmp_path), "hook_event_name": "UserPromptSubmit", "prompt": "go"}
     await dash.client.post("/api/event", json=event, headers=dash.reporter)

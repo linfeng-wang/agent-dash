@@ -536,6 +536,16 @@ function stepsLine(steps) {
     el("ul", {}, ...steps.map(([, what]) => el("li", {}, what))));
 }
 
+// Copies a whole message as it was written, Markdown included.
+function copyButton(text) {
+  const button = el("button", { type: "button", className: "quiet copy", onclick: async () => {
+    await navigator.clipboard.writeText(text);
+    button.textContent = "Copied";
+    setTimeout(() => { button.textContent = "Copy"; }, 1500);
+  } }, "Copy");
+  return button;
+}
+
 const unfoldedAnswers = new Set();   // long answers you opened stay open
 function message(run, m, latest) {
   const key = `${run.id}/${m.at}`;
@@ -543,7 +553,7 @@ function message(run, m, latest) {
       "aria-label": `${m.who === "you" ? "You" : agentName(run)}, ${clock(m.at)}` },
     m.steps?.length ? stepsLine(m.steps) : null,
     el("div", { className: "text" }, ...(m.who === "you" ? [m.text] : markdown(m.text))),
-    el("time", {}, timeOf(m.at)));
+    el("time", {}, timeOf(m.at), copyButton(m.text)));
   // An older answer that fills more than a screen is cut short, so the latest stays in view.
   node.fold = () => {
     if (latest || m.who === "you" || node.querySelector(".text").scrollHeight < 620) return;
