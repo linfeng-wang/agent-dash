@@ -96,7 +96,7 @@ class Runs:
         self.runs = runs
         for run in runs.values():
             # These may be missing if an older version saved the run.
-            for name, value in (("hidden", False), ("question", ""), ("wrapped_up", False),
+            for name, value in (("label", ""), ("hidden", False), ("question", ""), ("wrapped_up", False),
                                 ("tab", ""), ("agents", {}), ("agent_names", []), ("agents_left", False),
                                 ("agent", "claude"), ("model", None), ("effort", None),
                                 ("context", None), ("window", None), ("steps", []),
@@ -120,6 +120,7 @@ class Runs:
                 "request": None, "managed": False, "open": True, "quiet": False,
                 "turn_started": now, "turn_ended": None, "updated": now,
                 "alert": None, "pid": None, "tool_seen": False, "tmux": None,
+                "label": "",  # a name you typed on the dashboard, shown instead of the one it worked out
                 "hidden": False, "question": "", "wrapped_up": False,
                 "agents": {}, "agent_names": [], "agents_left": False,
                 "model": None, "effort": None,  # chosen on the dashboard; None is the agent's default
@@ -221,6 +222,7 @@ class Runs:
             if (other is not run and pane and other["host"] == run["host"]
                     and (other["tmux"] or {}).get("pane_id") == pane
                     and other["status"] not in ("running", "needs_you")):
+                run["label"] = run["label"] or other["label"]  # your name stays with the pane
                 del self.runs[other["id"]]
 
     def _on_sessionstart(self, run, e):

@@ -18,6 +18,8 @@ def useful(title: str, host: str = "") -> str:
 
 
 def of(run: dict) -> str:
+    if run.get("label"):
+        return run["label"]  # the name you gave it on the dashboard
     tmux = run["tmux"] or {}
     # Codex ends its pane title with the folder: "Fix the tests | finance".
     title = tmux.get("title", "").removesuffix(f" | {run['project']}")

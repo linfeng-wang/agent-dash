@@ -952,6 +952,24 @@ echo '{"type":"item.completed","item":{"type":"agent_message","text":"All done."
     assert (tmp_path / "codex.prompt").read_text() == "go"
 
 
+async def test_a_name_of_your_own(dash, tmp_path):
+    pane = {**dash.reporter, "X-Dash-Tmux": "%1:0:5.0:node", "X-Dash-Socket": "/s"}
+    event = {"session_id": SID, "cwd": str(tmp_path), "hook_event_name": "UserPromptSubmit", "prompt": "go"}
+    await dash.client.post("/api/event", json=event, headers=pane)
+    name = lambda label: dash.client.post(f"/api/runs/{SID}/label", headers=dash.owner, json={"label": label})
+    shown = lambda: next(r for r in dash.runs.view() if r["id"] == SID)
+    assert (await name("  Petal   benchmark ")).status == 200
+    assert shown()["name"] == "Petal benchmark" and shown()["tmux"]["window"] == 5   # the position stays
+    # A new session in the same pane keeps the name.
+    await dash.client.post("/api/event", json={**event, "hook_event_name": "Stop"}, headers=pane)
+    other = "22222222-2222-2222-2222-222222222222"
+    await dash.client.post("/api/event", json={**event, "session_id": other}, headers=pane)
+    assert SID not in dash.runs.runs and dash.runs.runs[other]["label"] == "Petal benchmark"
+    # Empty goes back to the automatic name.
+    await dash.client.post(f"/api/runs/{other}/label", headers=dash.owner, json={"label": ""})
+    assert next(r for r in dash.runs.view() if r["id"] == other)["name"] == tmp_path.name
+
+
 def test_a_codex_pane_that_is_working():
     busy = ("• I am setting it up.\n    ▸ 17 tool calls · Running env RUNS_DIR=/x python - <<'PY'\n"
             "• Locating checkpoint path (4m 47s • esc to interrupt)\n› Ask Codex to do anything\n")

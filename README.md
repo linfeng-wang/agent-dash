@@ -264,6 +264,9 @@ type `/hooks` in Codex once and approve the new hooks; Codex ignores them until 
   Code tells only its status line, so the install adds a silent status line that saves them; if you already
   had a status line, it still shows. The numbers appear after the run's next answer, and only for runs on
   the dashboard's own machine.
+- **Your own name for a run:** **Rename** on a run lets you type a name for it. It is shown in place
+  of the name the dashboard works out; the tmux position beside it stays. The name stays with the
+  tmux pane when you start a new session there. Leave it empty to go back to the automatic name.
 - **Copying:** every message, yours and the agent's, has a **Copy** button beside its time. It copies
   the whole message as it was written. A code block keeps its own Copy button.
 - **Stopping:** while a run works and the reply box is empty, the send button becomes a stop button

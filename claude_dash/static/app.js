@@ -129,6 +129,10 @@ function tools(run, withMute) {
   return el("div", { className: "tools" },
     withMute ? tool(run.muted ? "Unmute" : "Mute", `${run.muted ? "Turn on" : "Turn off"} alerts for ${what}`,
       () => api("/api/mute", { key: run.mute_key, muted: !run.muted })) : null,
+    tool("Rename", run.label ? "Change or clear the name you gave this run" : "Give this run a name of your own", () => {
+      const label = prompt("Name for this run. Leave it empty to go back to the automatic name.", run.label || "");
+      if (label !== null) api(`/api/runs/${run.id}/label`, { label });
+    }),
     tool(run.hidden ? "Show" : "Hide", `${run.hidden ? "Show" : "Hide"} ${run.name}`,
       () => api(`/api/runs/${run.id}/hide`, { hidden: !run.hidden })),
     isActive(run) ? null : tool("Remove", `Remove ${run.name}`, () => remove(run.id)));
