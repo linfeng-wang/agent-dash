@@ -561,11 +561,11 @@ function copyButton(text) {
 const unfoldedAnswers = new Set();   // long answers you opened stay open
 function message(run, m, latest) {
   const key = `${run.id}/${m.at}`;
-  const node = el("article", { className: `message ${m.who} from-${run.agent}`,
+  const node = el("article", { className: `message ${m.who} from-${run.agent}${m.waiting ? " waiting" : ""}`,
       "aria-label": `${m.who === "you" ? "You" : agentName(run)}, ${clock(m.at)}` },
     m.steps?.length ? stepsLine(m.steps) : null,
     el("div", { className: "text" }, ...(m.who === "you" ? [m.text] : markdown(m.text))),
-    el("time", {}, timeOf(m.at), copyButton(m.text)));
+    el("time", {}, timeOf(m.at), m.waiting ? " · waiting for the agent to take it in" : "", copyButton(m.text)));
   // An older answer that fills more than a screen is cut short, so the latest stays in view.
   node.fold = () => {
     if (latest || m.who === "you" || node.querySelector(".text").scrollHeight < 620) return;

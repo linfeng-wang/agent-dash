@@ -318,6 +318,9 @@ type `/hooks` in Codex once and approve the new hooks; Codex ignores them until 
 - **Your messages:** **History** at the top of a chat opens a panel on the right with everything you
   have sent in that run, newest first. Click one to put it into the reply box. Search narrows the
   list, and **All runs** shows your messages from every run on the dashboard.
+- **Your reply shows at once:** a reply sent to a run in tmux appears in the chat straight away.
+  While the agent is still working it is marked "waiting for the agent to take it in"; the mark
+  goes when the agent reads it. A slash command such as `/compact` is shown as sent.
 - **Up key:** in an empty reply box, Up brings back the last message you sent in that run. Up again
   goes further back and Down comes forward, as in a terminal.
 - **K8s jobs:** the same panel, then headed "K8s jobs", lists first the jobs in clusters you name in

@@ -1159,6 +1159,30 @@ async def test_a_request_claude_decides_itself_stays_quiet(dash, tmp_path, monke
     assert (await (await hook).json())["hookSpecificOutput"]["decision"]["behavior"] == "allow"
 
 
+async def test_a_typed_reply_shows_at_once(dash, tmp_path, monkeypatch):
+    monkeypatch.setattr(tmux, "claude_is_in_pane", lambda where, pid: asyncio.sleep(0, True))
+    monkeypatch.setattr(tmux, "type_into", lambda where, text: asyncio.sleep(0, True))
+    monkeypatch.setattr(dash, "live", lambda: {SID: {"pid": os.getpid()}})
+    pane = {**dash.reporter, "X-Dash-Tmux": "%1:0:5.0:node", "X-Dash-Socket": "/s"}
+    event = {"session_id": SID, "cwd": str(tmp_path), "hook_event_name": "UserPromptSubmit", "prompt": "go"}
+    await dash.client.post("/api/event", json=event, headers=pane)
+    reply = lambda text: dash.client.post(f"/api/runs/{SID}/reply", headers=dash.owner, json={"prompt": text})
+    thread = lambda: [(m["who"], m["text"], bool(m.get("waiting"))) for m in dash.runs.runs[SID]["thread"]]
+    # The agent is working: both replies show straight away, marked as waiting.
+    assert (await reply("first  thing")).status == 200 and (await reply("second thing")).status == 200
+    assert thread()[1:] == [("you", "first  thing", True), ("you", "second thing", True)]
+    # Its answer to the earlier prompt goes above them.
+    await dash.client.post("/api/event", json={**event, "hook_event_name": "Stop", "last_assistant_message": "Done."}, headers=pane)
+    assert [m[1] for m in thread()] == ["go", "Done.", "first  thing", "second thing"]
+    # It takes both in as one prompt: one message, no longer waiting, and no copy.
+    await dash.client.post("/api/event", json={**event, "prompt": "first thing\nsecond thing"}, headers=pane)
+    assert thread()[2:] == [("you", "first thing\nsecond thing", False)]
+    # A slash command is never reported back, so it is shown as sent.
+    await dash.client.post("/api/event", json={**event, "hook_event_name": "Stop", "last_assistant_message": "Ok."}, headers=pane)
+    assert (await reply("/compact")).status == 200
+    assert thread()[-1] == ("you", "/compact", False)
+
+
 def test_the_session_a_codex_pane_shows():
     assert tmux.thread_shown("Fix the tests | finance") == "Fix the tests"
     assert tmux.thread_shown("⠋ Fix the tests | finance") == "Fix the tests"

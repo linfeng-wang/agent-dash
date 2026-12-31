@@ -145,13 +145,24 @@ class Runs:
         if status in ("done", "failed", "idle", "waiting"):
             run["turn_ended"] = run["turn_ended"] or time.time()
 
-    def _say(self, run: dict, who: str, text: str) -> None:
+    def _say(self, run: dict, who: str, text: str, waiting: bool = False) -> None:
         if text:
             said = {"who": who, "text": clip(text, MESSAGE_LIMIT), "at": time.time()}
+            if waiting:
+                said["waiting"] = True
             if who != "you" and run["steps"]:
                 said["steps"], run["steps"] = run["steps"], []  # what it did to get to this answer
-            run["thread"].append(said)
+            # Messages the agent has not taken in yet stay below what it says meanwhile.
+            ahead = next((i for i, m in enumerate(run["thread"]) if m.get("waiting")), len(run["thread"]))
+            run["thread"].insert(len(run["thread"]) if waiting else ahead, said)
             del run["thread"][:-THREAD_LIMIT]
+
+    def typed(self, run: dict, text: str) -> None:
+        """A reply typed into the run's pane from the dashboard. The agent reports it only once it
+        takes it in, which can be minutes if it is working, so it is shown straight away."""
+        # A slash command is never reported back as a message, so it does not wait for one.
+        self._say(run, "you", text, waiting=not text.lstrip().startswith("/"))
+        run["updated"] = time.time()
 
     def _alert(self, run: dict, kind: str, delay: float = 0) -> None:
         run["alert"] = {"kind": kind, "at": time.time() + delay}
@@ -169,6 +180,13 @@ class Runs:
         if prompt and from_you:
             run["title"] = run["title"] or one_line(prompt)
             run["steps"] = []
+            # What the dashboard typed is in the chat already. The agent may take several in as one.
+            flat = " ".join(prompt.split())
+            for said in [m for m in run["thread"] if m.get("waiting")]:
+                if " ".join(said["text"].split()) in flat:
+                    run["thread"].remove(said)
+                else:
+                    del said["waiting"]  # it was not taken in as typed; leave it as sent
             self._say(run, "you", prompt)
         run.update(turn_started=started, turn_ended=None, request=None,
                    alert=None, quiet=False, open=True, tool_seen=False,

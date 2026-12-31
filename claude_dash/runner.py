@@ -116,6 +116,8 @@ class Runner:
                 await asyncio.sleep(SETTLE)
         run.update({name: value for name, value in choice.items() if value}, ultra=ultra)
         run["fast"] = choice.get("fast", run["fast"])
+        self.runs.typed(run, prompt)
+        self.changed()
 
     async def _reply_to_codex(self, run: dict, prompt: str, pid: int | None, choice: dict) -> str:
         if pid is None:  # closed: carry the same conversation on without a terminal
