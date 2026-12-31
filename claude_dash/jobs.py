@@ -12,7 +12,7 @@ PER_RUN = 20
 
 # "45%", "45.5 %", then "120/500", "epoch 3 of 10".
 PERCENT = re.compile(r"(?<![\d.])(\d{1,3}(?:\.\d+)?)\s?%")
-COUNT = re.compile(r"(?<![\d./])(\d+)\s?(?:/|of)\s?(\d+)(?![\d./])")
+COUNT = re.compile(r"(?<![\d./,])(\d[\d,]*)\s?(?:/|of)\s?(\d[\d,]*)(?![\d./])")
 CONTROL = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
@@ -36,7 +36,7 @@ def progress(text: str) -> float | None:
         percent = PERCENT.findall(line)
         if percent and float(percent[-1]) <= 100:
             return float(percent[-1]) / 100
-        counts = [(int(a), int(b)) for a, b in COUNT.findall(line)]
+        counts = [(int(a.replace(",", "")), int(b.replace(",", ""))) for a, b in COUNT.findall(line)]
         counts = [(a, b) for a, b in counts if 1 < b and a <= b]
         if counts:
             return counts[-1][0] / counts[-1][1]

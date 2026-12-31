@@ -787,6 +787,29 @@ function agentRow(run, agent) {
     agent.activity ? el("span", { className: "doing", title: agent.activity }, agent.activity) : null);
 }
 
+// A Kubernetes job. It belongs to no run for certain, so Mention goes to the run you have open,
+// or to the run that last spoke of it.
+function podRow(job) {
+  const now = Date.now() / 1000;
+  const run = state.runs.find((r) => r.id === (selected || job.run)) || state.runs.find((r) => r.id === job.run);
+  const percent = job.progress == null ? "" : `${Math.round(job.progress * 100)}% · `;
+  const when = job.ended ? `${job.state} ${ago(now - job.ended)} ago`
+    : job.state === "waiting" ? `waiting ${ago(now - job.started)}` : `${percent}running ${ago(now - job.started)}`;
+  const text = `the Kubernetes job ${job.name} (context ${job.context}, namespace ${job.namespace}${job.pod ? `, pod ${job.pod}` : ""})`;
+  return el("article", { className: `job ${job.state}${job.ended ? " ended" : ""}`, title: `${job.context} / ${job.namespace}` },
+    el("button", { className: "open", disabled: !job.run, onclick: () => select(job.run) }, el("span", { className: "what" }, job.name)),
+    el("button", { className: "quiet mention", title: run ? "Put an exact reference to this in your reply" : "Copy an exact reference to this",
+      onclick: (event) => {
+        if (run) return mention(run, text);
+        navigator.clipboard.writeText(text);
+        event.target.textContent = "Copied";
+      } }, run ? "Mention" : "Copy"),
+    job.ended ? meter(job.state === "failed" ? 0 : 1, 1, job.state) : job.progress == null ? movingBar() : meter(job.progress, 1, `${percent}done`),
+    el("span", { className: "of" }, `pod on ${job.context} · ${when}`),
+    job.doing ? el("span", { className: "doing", title: job.doing }, job.doing) : null,
+    job.using ? el("span", { className: "using" }, job.using) : null);
+}
+
 function drawJobs() {
   const shown = state.runs.filter((run) => !run.hidden && run.host === state.here);
   const going = [], ended = [];
@@ -794,6 +817,7 @@ function drawJobs() {
     for (const job of Object.values(run.jobs || {})) (job.ended ? ended : going).push([job.started, jobRow(run, job)]);
     for (const agent of Object.values(run.agents)) if (agent.status === "running") going.push([0, agentRow(run, agent)]);
   }
+  for (const job of state.pods || []) (job.ended ? ended : going).push([job.started, podRow(job)]);
   const rows = [...going, ...ended].sort((a, b) => b[0] - a[0]).sort((a, b) => going.includes(b) - going.includes(a));
   $("jobs").hidden = !rows.length;
   $("jobsum").textContent = `Background · ${going.length ? `${going.length} running` : "none running"}`;

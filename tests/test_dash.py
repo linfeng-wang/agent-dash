@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from claude_dash import config, hooks, jobs, models, names, phones, push, questions, runner, server, tmux, usage
+from claude_dash import config, hooks, jobs, models, pods, names, phones, push, questions, runner, server, tmux, usage
 
 SID = "11111111-1111-1111-1111-111111111111"
 
@@ -1046,7 +1046,55 @@ async def test_a_finished_run_is_marked_until_opened(dash, tmp_path):
     assert not dash.runs.runs[SID]["unread"]
 
 
+def test_kubernetes_jobs(monkeypatch):
+    now = time.time()
+    stamp = lambda ago: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - ago))
+    def job(name, status, owners=()):
+        return {"kind": "Job", "metadata": {"name": name, "namespace": "ns", "ownerReferences": list(owners)},
+                "status": status, "spec": {"template": {"spec": {
+                    "nodeSelector": {"node.kubernetes.io/instance-type": "Standard_NC8as_T4_v3"},
+                    "containers": [{"resources": {"limits": {"nvidia.com/gpu": "1"}, "requests": {"cpu": "3", "memory": "24Gi"}}}]}}}}
+    items = [
+        job("train", {"active": 1, "startTime": stamp(600)}),
+        job("old", {"completionTime": stamp(7200), "startTime": stamp(9000), "conditions": [{"type": "Complete", "status": "True"}]}),
+        job("built", {"completionTime": stamp(60), "startTime": stamp(90), "conditions": [{"type": "Complete", "status": "True"}]}),
+        job("queued", {"startTime": stamp(30)}),
+        job("reaper", {"active": 1}, [{"kind": "CronJob", "name": "reaper"}]),
+        {"kind": "Pod", "metadata": {"name": "train-abc", "ownerReferences": [{"kind": "Job", "name": "train"}]},
+         "status": {"phase": "Running", "startTime": stamp(590)}},
+        {"kind": "Pod", "metadata": {"name": "queued-xyz", "ownerReferences": [{"kind": "Job", "name": "queued"}]},
+         "status": {"phase": "Pending", "containerStatuses": [{"state": {"waiting": {"reason": "ContainerCreating"}}}]}},
+    ]
+    def kubectl(target, *command):
+        if command[0] == "get":
+            return json.dumps({"items": items})
+        if command[0] == "top":
+            return "train-abc   1013m   2329Mi\n"
+        return "T0 up to 10 epochs\nepoch 2/10 | batch 6,093/30,467 | loss 0.41\n"
+    monkeypatch.setattr(pods, "kubectl", kubectl)
+    monkeypatch.setattr(pods.shutil, "which", lambda name: "/bin/kubectl")
+    seen = pods.Pods()
+    seen.refresh([{"context": "c", "namespace": "ns"}])
+    by_name = {j["name"]: j for j in seen.jobs}
+    assert set(by_name) == {"train", "built", "queued"}        # not the old one, not the scheduled one
+    train = by_name["train"]
+    assert (train["state"], train["pod"], train["progress"]) == ("running", "train-abc", 6093 / 30467)
+    assert train["doing"].startswith("epoch 2/10")
+    assert train["using"] == "1 GPU · Standard_NC8as_T4_v3 · 1.0 of 3 CPU cores · 2.3 of 24 GB"
+    assert (by_name["built"]["state"], by_name["queued"]["state"], by_name["queued"]["doing"]) == ("finished", "waiting", "ContainerCreating")
+    # A cluster that stops answering keeps what was last seen.
+    monkeypatch.setattr(pods, "kubectl", lambda target, *command: None)
+    seen.refresh([{"context": "c", "namespace": "ns"}])
+    assert len(seen.jobs) == 3
+    run = {"id": "r1", "updated": 1, "activity": "", "steps": [["command", "kubectl logs job/train"]], "thread": []}
+    assert [j["run"] for j in seen.view([run]) if j["name"] == "train"] == ["r1"]
+    seen.refresh([])
+    assert seen.jobs == []
+
+
 def test_how_far_a_job_is():
+    assert jobs.progress("epoch 2/10 | batch 6,093/30,467") == 6093 / 30467
+    assert jobs.progress("saved 2026/12/31") is None
     assert jobs.progress("epoch 1\nstep 120/500 loss 0.3\n") == 0.24
     assert jobs.progress("Training:  45%|████      | 9/20 [00:10<00:12]") == 0.45
     assert jobs.progress("epoch 3 of 10") == 0.3

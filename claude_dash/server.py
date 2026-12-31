@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import web
 
-from . import config, jobs, models, names, phones, push, tmux, usage
+from . import config, jobs, models, names, phones, pods, push, tmux, usage
 from .approvals import Approvals, Refused
 from .runner import Runner
 from .runs import QUESTION_TOOLS, Runs
@@ -69,6 +69,7 @@ class Dashboard:
         self.runner = Runner(self.runs, self.approvals, cfg["host_name"], self.changed)
         self.tabs = names.Tabs()
         self.jobs_checked = 0.0
+        self.pods = pods.Pods()
         self.usage = usage.Usage()
         self.unsaved = False
         self.closing = False
@@ -117,6 +118,18 @@ class Dashboard:
             except Exception:
                 log.exception("check failed")
             await asyncio.sleep(2)
+
+    async def watch_pods(self) -> None:
+        """Kubernetes is asked apart from the rest, as it can be slow to answer."""
+        while True:
+            try:
+                before = json.dumps(self.pods.jobs)
+                await asyncio.to_thread(self.pods.refresh, self.cfg.get("kubernetes") or [])
+                if json.dumps(self.pods.jobs) != before:
+                    self.changed()
+            except Exception:
+                log.exception("kubernetes check failed")
+            await asyncio.sleep(20)
 
     def live(self) -> dict[str, dict]:
         """Every Claude Code and Codex session open on this machine."""
@@ -371,6 +384,7 @@ class Dashboard:
                     data = {"here": self.cfg["host_name"],
                             "name": self.cfg.get("label") or self.cfg["host_name"], "runs": self.runs.view(),
                             "muted": sorted(self.runs.muted), "models": models.offered(self.cfg), "usage": self.usage.view(),
+                            "pods": self.pods.view(list(self.runs.runs.values())),
                             "build": built(), "window": bool(self.windows), "wanted": self.wanted, "me": me,
                             "phones": [{k: p[k] for k in ("id", "name", "seen")} for p in self.phones.list]}
                     await response.write(f"data: {json.dumps(data)}\n\n".encode())
@@ -607,9 +621,10 @@ class Dashboard:
         ])
 
         async def background(_app):
-            task = asyncio.create_task(self.watch())
+            task, pods_task = asyncio.create_task(self.watch()), asyncio.create_task(self.watch_pods())
             yield
             task.cancel()
+            pods_task.cancel()
             await self.runner.close()
             self.save()
 

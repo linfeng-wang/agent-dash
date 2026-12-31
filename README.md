@@ -315,6 +315,12 @@ type `/hooks` in Codex once and approve the new hooks; Codex ignores them until 
   **Mention** puts an exact reference to the job (its task ID and output file) into the reply box
   of its run. Click the panel's heading to fold it. A finished job stays for an hour.
   It only sees commands Claude Code started with its own background option, on this machine.
+- **Kubernetes jobs:** the same panel lists the jobs in clusters you name in
+  `~/.config/claude-dash/config.json`, for example
+  `"kubernetes": [{"context": "my-cluster", "namespace": "my-namespace"}]`, then `./dash install`.
+  Each shows whether it is waiting, running, finished or failed, progress read from the pod's log,
+  the last log line, the GPU and machine type it asked for, and the CPU and memory it uses now.
+  Jobs started by a schedule are left out. It only reads: `kubectl get`, `top` and `logs`.
 - **Finished, not yet opened:** a run that has just finished shows a filled dot and a bold name in
   the list. The mark goes when you open the run, on any device, or when its next turn starts.
 - **Closed panes:** a run in tmux is listed only while its pane exists. When you close the pane or
