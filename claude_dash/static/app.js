@@ -751,6 +751,32 @@ function select(id) {
   draw();
 }
 
+// ---- your messages: everything you have sent, to put back into the reply box ----
+function drawHistory() {
+  if ($("history").hidden) return;
+  const find = $("historyfind").value.trim().toLowerCase();
+  const runs = $("historyall").checked ? state.runs : state.runs.filter((run) => run.id === selected);
+  const seen = new Set();
+  const said = runs.flatMap((run) => run.thread.filter((m) => m.who === "you").map((m) => ({ run, m })))
+    .sort((a, b) => b.m.at - a.m.at)
+    .filter(({ m }) => !seen.has(m.text) && seen.add(m.text) && (!find || m.text.toLowerCase().includes(find)));
+  $("historylist").replaceChildren(...(said.length ? said.map(({ run, m }) =>
+    el("button", { type: "button", title: "Put this into the reply box", onclick: () => {
+      const box = $("text");
+      box.value = box.value.trim() ? `${box.value.replace(/\s+$/, "")}\n${m.text}` : m.text;
+      box.dispatchEvent(new Event("input"));
+      box.focus();
+      if (matchMedia("(max-width: 820px)").matches) $("history").hidden = true;
+    } }, el("span", { className: "said" }, m.text),
+      el("span", { className: "meta" }, `${new Date(m.at * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}${$("historyall").checked ? ` · ${run.name}` : ""}`)))
+    : [el("p", { className: "dim" }, find ? "Nothing matches." : "Nothing sent yet.")]));
+}
+$("historybtn").onclick = () => { $("history").hidden = !$("history").hidden; prefs.set("history", !$("history").hidden); drawHistory(); };
+$("historyclose").onclick = () => { $("history").hidden = true; prefs.set("history", false); };
+$("historyfind").addEventListener("input", drawHistory);
+$("historyall").addEventListener("change", drawHistory);
+if (prefs.get("history", false) && !matchMedia("(max-width: 820px)").matches) $("history").hidden = false;
+
 // ---- background work: commands and agents that carry on while you do something else ----
 // Puts an exact reference to a job into the reply box of its run.
 function mention(run, text) {
@@ -831,6 +857,7 @@ function draw() {
   $("list").replaceChildren(...rows(), ...mutedSessions());
   drawJobs();
   drawPanel();
+  drawHistory();
   $("here").textContent = $("machine").textContent = machine(state.here);
   if (document.activeElement !== $("rename")) $("rename").value = machine(state.here);
   $("folders").replaceChildren(...[...new Set(state.runs.filter((r) => r.host === state.here).map((r) => r.cwd))]
@@ -1136,7 +1163,24 @@ $("text").addEventListener("keydown", (e) => {
     e.preventDefault();
     if ($("text").value.trim()) $("reply").requestSubmit();   // Enter never stops a run: only the button does
   }
+  // Up in an empty box brings back what you last sent in this run, as in a terminal. Up again goes
+  // further back and Down comes forward. Once you edit the text, the arrows move the cursor again.
+  if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) {
+    const box = $("text");
+    const sent = [...new Set((state.runs.find((r) => r.id === selected)?.thread || [])
+      .filter((m) => m.who === "you").map((m) => m.text).reverse())];   // newest first
+    const at = recalled.run === selected && box.value === sent[recalled.at] ? recalled.at : -1;
+    if (box.value && at < 0) return;
+    const next = at + (e.key === "ArrowUp" ? 1 : -1);
+    if (next >= sent.length || (at < 0 && e.key === "ArrowDown")) return;
+    e.preventDefault();
+    recalled = { run: selected, at: next };
+    box.value = next < 0 ? "" : sent[next];
+    box.dispatchEvent(new Event("input"));
+    box.setSelectionRange(box.value.length, box.value.length);
+  }
 });
+let recalled = { run: null, at: -1 };   // which earlier message the Up key has brought back
 window.addEventListener("hashchange", () => {
   const run = new URLSearchParams(location.hash.slice(1)).get("run");
   if (run) select(run);

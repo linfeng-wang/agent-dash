@@ -315,6 +315,11 @@ type `/hooks` in Codex once and approve the new hooks; Codex ignores them until 
   **Mention** puts an exact reference to the job (its task ID and output file) into the reply box
   of its run. Click the panel's heading to fold it. A finished job stays for an hour.
   It only sees commands Claude Code started with its own background option, on this machine.
+- **Your messages:** **History** at the top of a chat opens a panel on the right with everything you
+  have sent in that run, newest first. Click one to put it into the reply box. Search narrows the
+  list, and **All runs** shows your messages from every run on the dashboard.
+- **Up key:** in an empty reply box, Up brings back the last message you sent in that run. Up again
+  goes further back and Down comes forward, as in a terminal.
 - **Kubernetes jobs:** the same panel lists the jobs in clusters you name in
   `~/.config/claude-dash/config.json`, for example
   `"kubernetes": [{"context": "my-cluster", "namespace": "my-namespace"}]`, then `./dash install`.

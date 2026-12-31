@@ -65,6 +65,7 @@
         <div class="bar">
           <div class="grow"><h2 id="title"></h2></div>
           <div class="tools"></div>
+          <button id="historybtn" class="quiet" title="Everything you have sent, to reuse">History</button>
           <button id="back" class="quiet">Close</button>
         </div>
         <p id="where" class="dim"></p>
@@ -92,6 +93,15 @@
           <span id="hint" class="dim"></span>
         </div>
       </form>
+    </aside>
+    <aside id="history" aria-label="Your messages" hidden>
+      <div class="bar">
+        <h3>Your messages</h3>
+        <button id="historyclose" class="quiet">Close</button>
+      </div>
+      <input id="historyfind" type="search" placeholder="Search" aria-label="Search your messages">
+      <label class="dim"><input id="historyall" type="checkbox"> All runs</label>
+      <div id="historylist"></div>
     </aside>
   </main>
 </div>
