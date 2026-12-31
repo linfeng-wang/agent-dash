@@ -751,9 +751,61 @@ function select(id) {
   draw();
 }
 
+// ---- background work: commands and agents that carry on while you do something else ----
+// Puts an exact reference to a job into the reply box of its run.
+function mention(run, text) {
+  select(run.id);
+  const box = $("text");
+  box.value = `${box.value.replace(/\s+$/, "")}${box.value.trim() ? " " : ""}${text} `;
+  box.dispatchEvent(new Event("input"));
+  box.focus();
+}
+
+function jobRow(run, job) {
+  const now = Date.now() / 1000;
+  const what = job.what || job.command.split("\n")[0];
+  const percent = job.progress == null ? "" : `${Math.round(job.progress * 100)}% · `;
+  const when = job.ended ? `finished ${ago(now - job.ended)} ago` : `${percent}running ${ago(now - job.started)}`;
+  return el("article", { className: `job${job.ended ? " ended" : ""}`, title: job.command },
+    el("button", { className: "open", onclick: () => select(run.id) }, el("span", { className: "what" }, what)),
+    el("button", { className: "quiet mention", title: "Put an exact reference to this in your reply",
+      onclick: () => mention(run, `the background job "${what}" (task ID ${job.id}, output file ${job.output})`) }, "Mention"),
+    job.ended ? meter(1, 1, "Finished") : job.progress == null ? movingBar() : meter(job.progress, 1, `${percent}done`),
+    el("span", { className: "of" }, `${run.name} · ${when}`),
+    job.doing ? el("span", { className: "doing", title: job.doing }, job.doing) : null,
+    job.using && !job.ended ? el("span", { className: "using" }, job.using) : null);
+}
+
+function agentRow(run, agent) {
+  const tasks = Object.values(agent.tasks);
+  return el("article", { className: "job" },
+    el("button", { className: "open", onclick: () => select(run.id) }, el("span", { className: "what" }, agent.name)),
+    el("button", { className: "quiet mention", title: "Put an exact reference to this in your reply",
+      onclick: () => mention(run, `the background agent "${agent.name}"`) }, "Mention"),
+    tasks.length ? meter(doneOf(tasks), tasks.length, "Tasks done") : movingBar(),
+    el("span", { className: "of" }, `${run.name} · agent${tasks.length ? ` · ${doneOf(tasks)} of ${tasks.length} tasks` : ""}`),
+    agent.activity ? el("span", { className: "doing", title: agent.activity }, agent.activity) : null);
+}
+
+function drawJobs() {
+  const shown = state.runs.filter((run) => !run.hidden && run.host === state.here);
+  const going = [], ended = [];
+  for (const run of shown) {
+    for (const job of Object.values(run.jobs || {})) (job.ended ? ended : going).push([job.started, jobRow(run, job)]);
+    for (const agent of Object.values(run.agents)) if (agent.status === "running") going.push([0, agentRow(run, agent)]);
+  }
+  const rows = [...going, ...ended].sort((a, b) => b[0] - a[0]).sort((a, b) => going.includes(b) - going.includes(a));
+  $("jobs").hidden = !rows.length;
+  $("jobsum").textContent = `Background · ${going.length ? `${going.length} running` : "none running"}`;
+  $("joblist").replaceChildren(...rows.map((row) => row[1]));
+}
+$("jobs").open = prefs.get("jobs", true);
+$("jobs").addEventListener("toggle", () => prefs.set("jobs", $("jobs").open));
+
 function draw() {
   if (isWindow) return drawWindow();
   $("list").replaceChildren(...rows(), ...mutedSessions());
+  drawJobs();
   drawPanel();
   $("here").textContent = $("machine").textContent = machine(state.here);
   if (document.activeElement !== $("rename")) $("rename").value = machine(state.here);

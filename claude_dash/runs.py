@@ -4,7 +4,7 @@ import re
 import time
 from pathlib import Path
 
-from . import names, questions
+from . import jobs, names, questions
 
 TEXT_LIMIT = 4000
 MESSAGE_LIMIT = 10000
@@ -96,7 +96,7 @@ class Runs:
         self.runs = runs
         for run in runs.values():
             # These may be missing if an older version saved the run.
-            for name, value in (("unread", False), ("label", ""), ("hidden", False), ("question", ""), ("wrapped_up", False),
+            for name, value in (("jobs", {}), ("unread", False), ("label", ""), ("hidden", False), ("question", ""), ("wrapped_up", False),
                                 ("tab", ""), ("agents", {}), ("agent_names", []), ("agents_left", False),
                                 ("agent", "claude"), ("model", None), ("effort", None),
                                 ("context", None), ("window", None), ("steps", []),
@@ -120,6 +120,7 @@ class Runs:
                 "request": None, "managed": False, "open": True, "quiet": False,
                 "turn_started": now, "turn_ended": None, "updated": now,
                 "alert": None, "pid": None, "tool_seen": False, "tmux": None,
+                "jobs": {},  # commands it left running in the background, by id
                 "unread": False,  # finished since you last opened it
                 "label": "",  # a name you typed on the dashboard, shown instead of the one it worked out
                 "hidden": False, "question": "", "wrapped_up": False,
@@ -267,6 +268,8 @@ class Runs:
         # Requests with an id are cleared by approvals.py.
         if request and not request["id"] and request["tool"] == tool:
             self.answered(run)
+        if tool == "Bash":
+            jobs.started(run, args, e.get("tool_response"))
         if tool.endswith("__wrap_up"):
             # The Claude app has Claude state its closing question, if any, here.
             run["wrapped_up"], run["question"] = True, one_line(args.get("ask"), 300)

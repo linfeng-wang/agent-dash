@@ -70,6 +70,23 @@ header nav { display: flex; gap: 20px; margin-left: auto; }
 #phones button { width: auto; padding: 0; color: var(--dim); font-size: 14px; }
 .menu input:not([type]) { flex: 1; min-width: 0; padding: 4px 8px; font-size: 15px; }
 #list { flex: 1; overflow-y: auto; padding-bottom: 28px; }
+/* Background work, folded to one line at the bottom of the list. */
+#jobs { flex: none; border-top: 1px solid var(--line); }
+#jobs > summary { display: flex; gap: 8px; padding: 10px 28px; list-style: none; color: var(--dim); font-size: 14px; }
+#jobs > summary::-webkit-details-marker { display: none; }
+#jobs > summary::after { content: "Show"; margin-left: auto; }
+#jobs[open] > summary::after { content: "Hide"; }
+#joblist { max-height: 38vh; overflow-y: auto; padding: 0 28px 12px; }
+.job { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 10px; align-items: baseline; padding: 8px 0; }
+.job + .job { border-top: 1px solid var(--line); }
+.job .open { min-height: 0; padding: 0; background: none; text-align: left; min-width: 0; }
+.job .what { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; font-size: 14px; }
+.job .of, .job .doing, .job .using { display: block; grid-column: 1 / -1; overflow: hidden; white-space: nowrap;
+  text-overflow: ellipsis; color: var(--dim); font-size: 13px; }
+.job .doing { font-family: var(--mono, ui-monospace, monospace); font-size: 12px; }
+.job .mention { min-height: 0; padding: 0; font-size: 13px; }
+.job progress, .job .working { grid-column: 1 / -1; margin: 3px 0; }
+.job.ended .what { font-weight: 400; color: var(--mid); }
 #list > details > summary { display: flex; gap: 8px; padding: 14px 28px 6px; list-style: none; color: var(--dim); font-size: 14px; }
 #list > details > summary::-webkit-details-marker { display: none; }
 #list > details:not([open]) > summary::after { content: "Show"; margin-left: auto; }

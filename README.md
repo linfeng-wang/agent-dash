@@ -305,6 +305,13 @@ type `/hooks` in Codex once and approve the new hooks; Codex ignores them until 
   no reply from the dashboard until it has one.
 - **The question you are reading about:** when your question scrolls off the top, its first line
   stays there as a thin bar while you read the answer. Click it to go back to the question.
+- **Background work:** a panel at the bottom of the list shows every command an agent left running
+  in the background, and every agent still working. Each has a description, how long it has run,
+  the last line of its output, and the CPU and NVIDIA GPU it is using now. The bar shows real
+  progress when the output says so (`45%`, `120/500`, `epoch 3 of 10`); otherwise it only moves.
+  **Mention** puts an exact reference to the job (its task ID and output file) into the reply box
+  of its run. Click the panel's heading to fold it. A finished job stays for an hour.
+  It only sees commands Claude Code started with its own background option, on this machine.
 - **Finished, not yet opened:** a run that has just finished shows a filled dot and a bold name in
   the list. The mark goes when you open the run, on any device, or when its next turn starts.
 - **Closed panes:** a run in tmux is listed only while its pane exists. When you close the pane or

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from claude_dash import config, hooks, models, names, phones, push, questions, runner, server, tmux, usage
+from claude_dash import config, hooks, jobs, models, names, phones, push, questions, runner, server, tmux, usage
 
 SID = "11111111-1111-1111-1111-111111111111"
 
@@ -1042,6 +1042,46 @@ async def test_a_finished_run_is_marked_until_opened(dash, tmp_path):
     await send(hook_event_name="Stop")
     await send()                                # a new turn clears the mark too
     assert not dash.runs.runs[SID]["unread"]
+
+
+def test_how_far_a_job_is():
+    assert jobs.progress("epoch 1\nstep 120/500 loss 0.3\n") == 0.24
+    assert jobs.progress("Training:  45%|████      | 9/20 [00:10<00:12]") == 0.45
+    assert jobs.progress("epoch 3 of 10") == 0.3
+    assert jobs.progress("saved to runs/2026/12/31, lr 1e-3") is None
+    assert jobs.last_line("a\n\x1b[32m 10%|#\r 20%|##\n\n") == "20%|##"
+
+
+async def test_a_background_job(dash, tmp_path):
+    output = tmp_path / "b1.output"
+    event = {"session_id": SID, "cwd": str(tmp_path), "hook_event_name": "UserPromptSubmit", "prompt": "train"}
+    await dash.client.post("/api/event", json=event, headers=dash.reporter)
+    await dash.client.post("/api/event", headers=dash.reporter, json={
+        **event, "hook_event_name": "PostToolUse", "tool_name": "Bash",
+        "tool_input": {"command": "python train.py", "description": "Train the model", "run_in_background": True},
+        "tool_response": {"backgroundTaskId": "b1", "backgroundOutputPath": str(output)}})
+    await dash.client.post("/api/event", headers=dash.reporter, json={      # an ordinary command is not a job
+        **event, "hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": "ls"},
+        "tool_response": {"stdout": "x"}})
+    run = dash.runs.runs[SID]
+    job = run["jobs"]["b1"]
+    assert list(run["jobs"]) == ["b1"] and job["what"] == "Train the model" and not job["ended"]
+    with output.open("w") as out:
+        worker = subprocess.Popen(["sh", "-c", "echo 'step 3/10'; exec sleep 30"], stdout=out)
+    try:
+        await asyncio.sleep(0.5)
+        jobs.refresh([run])
+        assert (job["progress"], job["doing"], job["ended"]) == (0.3, "step 3/10", None)
+        assert "CPU" in job["using"]
+    finally:
+        worker.kill()
+        worker.wait()
+    job["started"] -= 60
+    jobs.refresh([run])
+    assert job["ended"] and dash.runs.view()[0]["jobs"]["b1"]["ended"]
+    job["ended"] -= 2 * 3600                       # an hour after it finished it leaves the list
+    jobs.refresh([run])
+    assert not run["jobs"]
 
 
 def test_the_session_a_codex_pane_shows():

@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import web
 
-from . import config, models, names, phones, push, tmux, usage
+from . import config, jobs, models, names, phones, push, tmux, usage
 from .approvals import Approvals, Refused
 from .runner import Runner
 from .runs import Runs
@@ -65,6 +65,7 @@ class Dashboard:
         self.approvals = Approvals(self.runs, self.changed)
         self.runner = Runner(self.runs, self.approvals, cfg["host_name"], self.changed)
         self.tabs = names.Tabs()
+        self.jobs_checked = 0.0
         self.usage = usage.Usage()
         self.unsaved = False
         self.closing = False
@@ -96,6 +97,10 @@ class Dashboard:
                 await asyncio.to_thread(self.name_tabs, live)
                 await asyncio.to_thread(self.usage.refresh, [
                     r for r in self.runs.runs.values() if r["host"] == self.cfg["host_name"]])
+                if time.time() - self.jobs_checked > 6:  # often enough for work that takes hours
+                    self.jobs_checked = time.time()
+                    await asyncio.to_thread(jobs.refresh, [
+                        r for r in self.runs.runs.values() if r["host"] == self.cfg["host_name"]])
                 await self.follow_panes(live)
                 await self.place_codex(live)
                 await self.drop_closed_panes()
