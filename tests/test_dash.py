@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from claude_dash import config, hooks, jobs, models, pods, names, phones, push, questions, runner, server, tmux, usage
+from claude_dash import config, folders, hooks, jobs, models, pods, names, phones, push, questions, runner, server, tmux, usage
 
 SID = "11111111-1111-1111-1111-111111111111"
 
@@ -1090,6 +1090,64 @@ def test_kubernetes_jobs(monkeypatch):
     assert [j["run"] for j in seen.view([run]) if j["name"] == "train"] == ["r1"]
     seen.refresh([])
     assert seen.jobs == []
+
+
+def test_jobs_of_one_run_and_its_folder(monkeypatch, tmp_path):
+    now = time.time()
+    stamp = lambda ago: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - ago))
+    def job(name, run, status):
+        return {"kind": "Job", "metadata": {"name": name, "namespace": "ns"}, "status": status,
+                "spec": {"template": {"spec": {"containers": [{"env": [{"name": "RUN_ID", "value": run}]}]}}}}
+    items = [job("train-a1", "bench-r3", {"active": 1, "startTime": stamp(600)}),
+             job("probe", "../etc", {"active": 1, "startTime": stamp(20)}),
+             {"kind": "Pod", "metadata": {"name": "train-a1-x", "ownerReferences": [{"kind": "Job", "name": "train-a1"}]},
+              "status": {"phase": "Running", "startTime": stamp(590)}}]
+    def kubectl(target, *command):
+        return json.dumps({"items": items}) if command[0] == "get" else "" if command[0] == "top" else "line one\nepoch 2/10\n"
+    monkeypatch.setattr(pods, "kubectl", kubectl)
+    monkeypatch.setattr(pods.shutil, "which", lambda name: "/bin/kubectl")
+    target = {"context": "c", "namespace": "ns", "run_env": "RUN_ID", "run_folder": str(tmp_path / "{run}")}
+    seen = pods.Pods()
+    assert seen.refresh([target]) == []                      # nothing has ended yet
+    train, probe = (next(j for j in seen.jobs if j["name"] == name) for name in ("train-a1", "probe"))
+    assert (train["group"], train["folder"], train["tail"]) == ("bench-r3", str(tmp_path / "bench-r3"), ["line one", "epoch 2/10"])
+    assert (probe["group"], probe["folder"]) == ("", "")      # a name that is not a plain name is not put in a path
+    # A command an agent left running that names the job, or its run, is shown as watching it.
+    run = {"id": "r1", "updated": 1, "activity": "", "steps": [], "thread": [], "jobs": {
+        "b1": {"id": "b1", "what": "Wait for training", "command": "until kubectl get job train-a1; do sleep 60; done", "ended": None},
+        "b2": {"id": "b2", "what": "Old", "command": "kubectl logs job/train-a1", "ended": now}}}
+    shown = next(j for j in seen.view([run]) if j["name"] == "train-a1")
+    assert shown["watchers"] == [{"run": "r1", "id": "b1", "what": "Wait for training"}] and "tail" not in shown
+    # When it finishes, the next look reports it once.
+    items[0] = job("train-a1", "bench-r3", {"completionTime": stamp(1), "startTime": stamp(600), "conditions": [{"type": "Failed", "status": "True"}]})
+    assert [(j["name"], j["state"]) for j in seen.refresh([target])] == [("train-a1", "failed")]
+    assert seen.refresh([target]) == []
+    alert = push.work_message("K8s job", "train-a1", True, 3720, "", "c/ns/train-a1")
+    assert alert == {"title": "K8s job · train-a1", "body": "Failed after 1 h 2 min", "run": "", "work": "c/ns/train-a1"}
+
+
+async def test_a_run_folder_is_read_but_nothing_outside_it(dash, tmp_path):
+    folder = tmp_path / "bench-r3"
+    (folder / "logs").mkdir(parents=True)
+    (folder / "results").mkdir()
+    (folder / "INSTRUCTION.md").write_text("# Aim\nCompare the two.")
+    (folder / "results" / "found.md").write_text("ok")
+    (folder / "job.json").write_text("{}")
+    (tmp_path / "secret.md").write_text("not yours")
+    (folder / "link.md").symlink_to(tmp_path / "secret.md")
+    dash.pods.jobs = [{"id": "c/ns/train", "name": "train", "folder": str(folder), "tail": ["epoch 2/10"]},
+                      {"id": "c/ns/bare", "name": "bare", "folder": "", "tail": []}]
+    get = lambda url, **query: dash.client.get(url, params=query, headers=dash.owner)
+    found = await (await get("/api/jobs/folder", job="c/ns/train")).json()
+    assert found["folder"] == str(folder) and found["tail"] == ["epoch 2/10"]
+    assert found["entries"] == ["logs/", "results/", "INSTRUCTION.md", "job.json", "link.md"]
+    assert [n["path"] for n in found["notes"]] == ["INSTRUCTION.md", "link.md", "results/found.md"]
+    assert (await (await get("/api/jobs/note", job="c/ns/train", path="INSTRUCTION.md")).json())["text"].startswith("# Aim")
+    for path in ("job.json", "../secret.md", "link.md", str(tmp_path / "secret.md"), "missing.md"):
+        assert (await get("/api/jobs/note", job="c/ns/train", path=path)).status == 409, path
+    assert (await get("/api/jobs/folder", job="c/ns/bare")).status == 409      # no folder set for it
+    assert (await get("/api/jobs/folder", job="c/ns/gone")).status == 409
+    assert (await dash.client.get("/api/jobs/folder", params={"job": "c/ns/train"})).status == 401   # not signed in
 
 
 def test_how_far_a_job_is():

@@ -140,15 +140,17 @@ def using(family: set[int], table: dict, apps: dict, cards: dict) -> str:
     return ("" if any("busy" in part for part in parts) else "No GPU · ") + " · ".join(parts)
 
 
-def refresh(runs: list[dict]) -> None:
-    """Bring every job of these runs up to date. Runs in a thread: it reads files and asks ps."""
+def refresh(runs: list[dict]) -> list[tuple[dict, dict]]:
+    """Bring every job of these runs up to date. Runs in a thread: it reads files and asks ps.
+    Returns each run and job that has just ended."""
     now = time.time()
     for run in runs:
         for job in [j for j in run["jobs"].values() if j["ended"] and now - j["ended"] > KEEP_ENDED]:
             del run["jobs"][job["id"]]
     going = [job for run in runs for job in run["jobs"].values() if not job["ended"] and job["output"]]
     if not going:
-        return
+        return []
+    ended = []
     open_by = writers({job["output"] for job in going})
     table = processes()
     apps, cards = gpus()
@@ -160,3 +162,5 @@ def refresh(runs: list[dict]) -> None:
             job["using"] = using(with_children(pids, table), table, apps, cards)
         elif now - job["started"] > 5:  # nothing writes to it any more
             job["ended"], job["using"] = now, ""
+            ended.append((next(run for run in runs if job["id"] in run["jobs"] and run["jobs"][job["id"]] is job), job))
+    return ended

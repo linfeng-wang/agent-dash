@@ -2,9 +2,14 @@
 
 Which clusters to look at is set in config.json:
     "kubernetes": [{"context": "my-cluster", "namespace": "my-namespace"}]
+Jobs that belong to one piece of work can be shown as one, with the folder they write to:
+    {"context": ..., "run_env": "RUN_ID", "run_folder": "/mnt/runs/{run}"}
+run_env names the environment variable of the job that holds its run's name. run_folder is where
+that run's folder is on this machine.
 Only kubectl's reading commands are used: get, top and logs.
 """
 import json
+import re
 import shutil
 import subprocess
 import time
@@ -14,6 +19,9 @@ from . import jobs
 
 KEEP_ENDED = 3600   # a finished job stays listed this long
 LOG_LINES = 30
+TAIL_LINES = 12
+SHORT = 60          # a job this brief is a probe: no alert when it finishes
+NAME = re.compile(r"\w[\w.\-]*")   # a run's name goes into a path, so nothing else is taken
 UNITS = {"Ki": 2**10, "Mi": 2**20, "Gi": 2**30, "Ti": 2**40, "k": 1e3, "M": 1e6, "G": 1e9, "T": 1e12}
 
 
@@ -54,6 +62,17 @@ def gigabytes(amount) -> float:
         return float(text) / 2**30
     except ValueError:
         return 0.0
+
+
+def run_of(job: dict, target: dict) -> tuple[str, str]:
+    """The run this job belongs to and that run's folder here, as the cluster's settings say."""
+    variable = target.get("run_env")
+    spec = ((job.get("spec") or {}).get("template") or {}).get("spec") or {}
+    name = next((str(e["value"]) for c in spec.get("containers") or [] for e in c.get("env") or []
+                 if variable and e.get("name") == variable and e.get("value")), "")
+    if not NAME.fullmatch(name):
+        return "", ""
+    return name, (target.get("run_folder") or "").replace("{run}", name)
 
 
 def state_of(job: dict) -> str:
@@ -136,13 +155,16 @@ def read(target: dict, now: float) -> list[dict] | None:
                 continue
         pod = pods.get(meta["name"])
         pod_name = pod["metadata"]["name"] if pod else ""
-        doing, progress = "", None
+        doing, progress, tail = "", None, []
         if state == "running" and pod and (pod.get("status") or {}).get("phase") == "Running":
             log = kubectl(target, "logs", pod_name, f"--tail={LOG_LINES}") or ""
             doing, progress = jobs.last_line(log), jobs.progress(log)
+            tail = [line[:300] for line in log.splitlines()[-TAIL_LINES:]]
         elif state in ("running", "waiting"):
             doing = stuck_on(pod)
+        group, folder = run_of(item, target)
         found.append({
+            "group": group, "folder": folder, "tail": tail,
             "id": f"{target['context']}/{meta.get('namespace', '')}/{meta['name']}", "name": meta["name"],
             "context": target["context"], "namespace": meta.get("namespace", ""), "pod": pod_name,
             "state": state, "started": when(status.get("startTime")) or when(meta.get("creationTimestamp")) or now,
@@ -156,18 +178,20 @@ class Pods:
         self.jobs: list[dict] = []
         self.by_target: dict[str, list[dict]] = {}
 
-    def refresh(self, targets: list[dict]) -> None:
-        """Runs in a thread: kubectl can take seconds."""
+    def refresh(self, targets: list[dict]) -> list[dict]:
+        """Runs in a thread: kubectl can take seconds. Returns the jobs that have ended since last time."""
         if not targets or not shutil.which("kubectl"):
             self.jobs = []
-            return
+            return []
         now = time.time()
+        before = {job["id"]: job["state"] for job in self.jobs}
         for target in targets:
             key = f"{target['context']}/{target.get('namespace', '')}"
             found = read(target, now)
             if found is not None:  # a cluster that does not answer keeps what was last seen
                 self.by_target[key] = found
         self.jobs = sorted((job for found in self.by_target.values() for job in found), key=lambda j: -j["started"])
+        return [job for job in self.jobs if job["ended"] and before.get(job["id"]) in ("running", "waiting")]
 
     def view(self, runs: list[dict]) -> list[dict]:
         """The jobs, each with the run that most recently spoke of it, if any."""
@@ -175,4 +199,11 @@ class Pods:
             return (name in (run.get("activity") or "") or any(name in step[1] for step in run.get("steps") or [])
                     or any(name in said["text"] for said in run["thread"][-6:]))
         latest = sorted(runs, key=lambda r: -r["updated"])
-        return [{**job, "run": next((r["id"] for r in latest if mentions(r, job["name"])), None)} for job in self.jobs]
+        # A command an agent left running that names the job is most likely waiting for it.
+        going = [(run, command) for run in runs for command in (run.get("jobs") or {}).values() if not command["ended"]]
+        def watchers(job: dict) -> list[dict]:
+            return [{"run": run["id"], "id": command["id"], "what": command["what"] or command["command"].split("\n")[0][:80]}
+                    for run, command in going
+                    if job["name"] in command["command"] or (job["group"] and job["group"] in command["command"])]
+        return [{**{k: v for k, v in job.items() if k != "tail"}, "watchers": watchers(job),
+                 "run": next((r["id"] for r in latest if mentions(r, job["name"])), None)} for job in self.jobs]

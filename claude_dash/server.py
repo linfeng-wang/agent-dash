@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import web
 
-from . import config, jobs, models, names, phones, pods, push, tmux, usage
+from . import config, folders, jobs, models, names, phones, pods, push, tmux, usage
 from .approvals import Approvals, Refused
 from .runner import Runner
 from .runs import QUESTION_TOOLS, Runs
@@ -103,8 +103,12 @@ class Dashboard:
                     r for r in self.runs.runs.values() if r["host"] == self.cfg["host_name"]])
                 if time.time() - self.jobs_checked > 6:  # often enough for work that takes hours
                     self.jobs_checked = time.time()
-                    await asyncio.to_thread(jobs.refresh, [
-                        r for r in self.runs.runs.values() if r["host"] == self.cfg["host_name"]])
+                    for run, job in await asyncio.to_thread(jobs.refresh, [
+                            r for r in self.runs.runs.values() if r["host"] == self.cfg["host_name"]]):
+                        if job["ended"] - job["started"] >= pods.SHORT and not run["hidden"]:
+                            await self.alert(push.work_message(
+                                "Background", job["what"] or job["command"].split("\n")[0][:60], False,
+                                job["ended"] - job["started"], run["id"], job["id"]))
                 await self.follow_panes(live)
                 await self.place_codex(live)
                 await self.drop_closed_panes()
@@ -124,7 +128,10 @@ class Dashboard:
         while True:
             try:
                 before = json.dumps(self.pods.jobs)
-                await asyncio.to_thread(self.pods.refresh, self.cfg.get("kubernetes") or [])
+                for job in await asyncio.to_thread(self.pods.refresh, self.cfg.get("kubernetes") or []):
+                    if job["state"] == "failed" or job["ended"] - job["started"] >= pods.SHORT:
+                        await self.alert(push.work_message("K8s job", job["name"], job["state"] == "failed",
+                                                           job["ended"] - job["started"], "", job["id"]))
                 if json.dumps(self.pods.jobs) != before:
                     self.changed()
             except Exception:
@@ -451,6 +458,29 @@ class Dashboard:
             raise Refused("That run is no longer listed")
         return run
 
+    def _folder(self, request) -> dict:
+        job = next((j for j in self.pods.jobs if j["id"] == request.query.get("job")), None)
+        if not job:
+            raise Refused("That job is no longer listed")
+        if not job["folder"]:
+            raise Refused("No run folder is set for this job's cluster")
+        return job
+
+    async def job_folder(self, request):
+        """Where a job's run keeps its things, the notes there, and the end of its log."""
+        job = self._folder(request)
+        found = await asyncio.to_thread(folders.listing, job["folder"])
+        if found is None:
+            raise Refused(f"Its run folder is not on this machine: {job['folder']}")
+        return web.json_response({"folder": job["folder"], "tail": job["tail"], **found})
+
+    async def job_note(self, request):
+        job = self._folder(request)
+        text = await asyncio.to_thread(folders.text, job["folder"], request.query.get("path", ""))
+        if text is None:
+            raise Refused("That file cannot be shown")
+        return web.json_response({"text": text})
+
     async def start(self, request):
         data = await request.json()
         prompt = data["prompt"].strip()
@@ -610,6 +640,8 @@ class Dashboard:
             web.delete("/api/runs/{id}", self.dismiss),
             web.post("/api/runs/{id}/show", self.show),
             web.get("/api/window", self.window),
+            web.get("/api/jobs/folder", self.job_folder),
+            web.get("/api/jobs/note", self.job_note),
             web.post("/api/page", self.page),
             web.post("/api/phones/code", self.phone_code),
             web.post("/api/phones/off", self.phones_off),

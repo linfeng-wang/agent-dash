@@ -27,6 +27,19 @@ def message(run: dict, kind: str) -> dict:
             "run": run["id"]}
 
 
+def took(seconds: float) -> str:
+    seconds = int(seconds)
+    return (f"{seconds} sec" if seconds < 60 else f"{seconds // 60} min" if seconds < 3600
+            else f"{seconds // 3600} h {seconds % 3600 // 60} min")
+
+
+def work_message(kind: str, name: str, failed: bool, seconds: float, run: str = "", job: str = "") -> dict:
+    """Background work has ended: a Kubernetes job or a command an agent left running. The title says
+    which, and "work" lets the device show it apart from an agent's own alerts."""
+    return {"title": f"{kind} · {name}", "body": f"{'Failed' if failed else 'Finished'} after {took(seconds)}",
+            "run": run, "work": job or name}
+
+
 GONE = "This device is no longer signed up for alerts"
 
 

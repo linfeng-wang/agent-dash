@@ -810,17 +810,22 @@ function jobRow(run, job) {
     job.using && !job.ended ? el("span", { className: "using" }, job.using) : null);
 }
 
-// A Kubernetes job. It belongs to no run for certain, so Mention goes to the run you have open,
-// or to the run that last spoke of it.
-function podRow(job) {
+// A Kubernetes job, or every job of one run as one card. It belongs to no agent run for certain, so
+// Mention goes to the run you have open, or to the run that last spoke of it.
+function podRow(job, all) {
   const now = Date.now() / 1000;
   const run = state.runs.find((r) => r.id === (selected || job.run)) || state.runs.find((r) => r.id === job.run);
   const percent = job.progress == null ? "" : `${Math.round(job.progress * 100)}% · `;
   const when = job.ended ? `${job.state} ${ago(now - job.ended)} ago`
     : job.state === "waiting" ? `waiting ${ago(now - job.started)}` : `${percent}running ${ago(now - job.started)}`;
-  const text = `the Kubernetes job ${job.name} (context ${job.context}, namespace ${job.namespace}${job.pod ? `, pod ${job.pod}` : ""})`;
+  const text = `the Kubernetes job ${job.name} (context ${job.context}, namespace ${job.namespace}${job.pod ? `, pod ${job.pod}` : ""}${job.folder ? `, run folder ${job.folder}` : ""})`;
+  const going = all.filter((j) => !j.ended).length;
+  const of = job.group ? `${all.length === 1 ? "1 job" : `${all.length} jobs${going > 1 ? `, ${going} going` : ""}`} · ${job.name} · ${when}`
+    : `pod on ${job.context} · ${when}`;
+  const watchers = [...new Map(all.flatMap((j) => j.watchers || []).map((w) => [w.id, w])).values()];
   return el("article", { className: `job ${job.state}${job.ended ? " ended" : ""}`, title: `${job.context} / ${job.namespace}` },
-    el("button", { className: "open", disabled: !job.run, onclick: () => select(job.run) }, el("span", { className: "what" }, job.name)),
+    el("button", { className: "open", disabled: !job.folder && !job.run, title: job.folder ? "Open this run's folder: paths, notes and log" : "",
+      onclick: () => (job.folder ? openFolder(job) : select(job.run)) }, el("span", { className: "what" }, job.group || job.name)),
     el("button", { className: "quiet mention", title: run ? "Put an exact reference to this in your reply" : "Copy an exact reference to this",
       onclick: (event) => {
         if (run) return mention(run, text);
@@ -828,17 +833,34 @@ function podRow(job) {
         event.target.textContent = "Copied";
       } }, run ? "Mention" : "Copy"),
     job.ended ? meter(job.state === "failed" ? 0 : 1, 1, job.state) : job.progress == null ? movingBar() : meter(job.progress, 1, `${percent}done`),
-    el("span", { className: "of" }, `pod on ${job.context} · ${when}`),
+    el("span", { className: "of" }, of),
     job.doing ? el("span", { className: "doing", title: job.doing }, job.doing) : null,
-    job.using ? el("span", { className: "using" }, job.using) : null);
+    job.using ? el("span", { className: "using" }, job.using) : null,
+    ...watchers.map((w) => el("button", { className: "watch", title: "A command an agent left running names this job. Click to open that agent.",
+      onclick: () => select(w.run) }, `watched by “${w.what}”`)));
 }
+
+// The jobs of one run, the one that matters first: going before ended, then the newest.
+const sameRun = (job) => job.group || job.id;
+const leadFirst = (jobs) => [...jobs].sort((a, b) => Boolean(a.ended) - Boolean(b.ended) || b.started - a.started);
 
 function drawJobs() {
   // Going first, then the newest first.
   const order = (rows) => rows.sort((a, b) => a.ended - b.ended || b.started - a.started);
-  const pods = order((state.pods || []).map((job) => ({ ended: Boolean(job.ended), started: job.started, row: podRow(job) })));
+  const groups = new Map();
+  for (const job of state.pods || []) groups.set(sameRun(job), [...(groups.get(sameRun(job)) || []), job]);
+  const pods = order([...groups.values()].map((jobs) => {
+    const lead = leadFirst(jobs)[0];
+    return { ended: Boolean(lead.ended), started: lead.started, row: podRow(lead, jobs) };
+  }));
+  const watching = new Map((state.pods || []).flatMap((job) => (job.watchers || []).map((w) => [w.id, job])));
   const commands = order(state.runs.filter((run) => !run.hidden && run.host === state.here).flatMap((run) =>
-    Object.values(run.jobs || {}).map((job) => ({ ended: Boolean(job.ended), started: job.started, row: jobRow(run, job) }))));
+    Object.values(run.jobs || {}).map((job) => {
+      const row = jobRow(run, job), pod = watching.get(job.id);
+      if (pod && !job.ended) row.append(el("button", { className: "watch", disabled: !pod.folder,
+        onclick: () => openFolder(pod) }, `watching ${pod.name}${pod.ended ? `, which has ${pod.state}` : ""}`));
+      return { ended: Boolean(job.ended), started: job.started, row };
+    })));
   const going = (rows) => rows.filter((row) => !row.ended).length;
   const count = (name, rows) => `${name} · ${going(rows) ? `${going(rows)} running` : "none running"}`;
   $("jobs").hidden = !pods.length && !commands.length;
@@ -848,7 +870,55 @@ function drawJobs() {
     ...pods.map((item) => item.row),
     ...(pods.length && commands.length ? [heading(count("Background commands", commands))] : []),
     ...commands.map((item) => item.row));
+  drawFolderJobs();
 }
+
+// ---- a run's folder: where its things are, its notes, and the end of its log ----
+let folderOf = null;   // the job whose run is open
+
+async function openFolder(job) {
+  folderOf = { key: sameRun(job), id: job.id };
+  $("foldername").textContent = job.group || job.name;
+  $("folder").hidden = false;
+  $("foldernotes").replaceChildren(el("p", { className: "dim" }, "Reading the folder…"));
+  drawFolderJobs();
+  const found = await api(`/api/jobs/folder?job=${encodeURIComponent(job.id)}`, undefined, "GET");
+  if (!folderOf || folderOf.id !== job.id) return;
+  if (!found) return $("foldernotes").replaceChildren(el("p", { className: "dim" }, "The folder could not be read."));
+  const stamp = (at) => new Date(at * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  const note = (file, open) => {
+    const body = el("div", { className: "text" });
+    const box = el("details", {}, el("summary", {}, file.path, el("span", { className: "meta" }, `changed ${stamp(file.changed)}`)), body);
+    box.addEventListener("toggle", async () => {
+      if (!box.open || body.childNodes.length) return;
+      body.textContent = "Reading…";
+      const read = await api(`/api/jobs/note?job=${encodeURIComponent(job.id)}&path=${encodeURIComponent(file.path)}`, undefined, "GET");
+      body.replaceChildren(...(read ? markdown(read.text) : ["It could not be read."]));
+      drawDiagrams();
+      drawMath();
+    });
+    box.open = open;
+    return box;
+  };
+  // The instructions open by themselves; the rest wait for a click.
+  const first = found.notes.findIndex((file) => /^instruction/i.test(file.path));
+  $("foldernotes").replaceChildren(
+    el("h4", {}, "Where things are"),
+    el("div", { className: "path" }, el("span", {}, found.folder), copyButton(found.folder)),
+    el("div", { className: "entries" }, found.entries.join("   ") + (found.more ? `   and ${found.more} more` : "")),
+    el("h4", {}, found.notes.length ? "Notes in the folder" : "No Markdown notes in the folder"),
+    ...found.notes.map((file, at) => note(file, at === first)),
+    ...(found.tail.length ? [el("h4", {}, "End of the log"), el("pre", { className: "tail" }, found.tail.join("\n"))] : []));
+}
+
+// The jobs of the open run, kept up to date while the panel is open.
+function drawFolderJobs() {
+  if ($("folder").hidden || !folderOf) return;
+  const jobs = leadFirst((state.pods || []).filter((job) => sameRun(job) === folderOf.key));
+  $("folderjobs").replaceChildren(el("h4", {}, jobs.length ? "Jobs of this run" : "Its jobs are no longer listed"),
+    ...jobs.map((job) => podRow({ ...job, group: "", folder: "" }, [job])));
+}
+$("folderclose").onclick = () => { $("folder").hidden = true; folderOf = null; };
 $("jobs").open = prefs.get("jobs", true);
 $("jobs").addEventListener("toggle", () => prefs.set("jobs", $("jobs").open));
 
@@ -1004,7 +1074,12 @@ async function setUpAlerts() {
     $("alerts").onclick = () => toast("This browser blocked alerts. Try Chrome, Edge or Safari");
     return;
   }
-  navigator.serviceWorker.addEventListener("message", (e) => e.data.run && select(e.data.run));
+  navigator.serviceWorker.addEventListener("message", (e) => {
+    // An alert about a Kubernetes job opens its run's folder; any other opens the agent's run.
+    const pod = e.data.work && (state.pods || []).find((job) => job.id === e.data.work);
+    if (pod && pod.folder) openFolder(pod);
+    else if (e.data.run) select(e.data.run);
+  });
   const showState = async () => {
     const on = Notification.permission === "granted" && Boolean(await currentSubscription());
     $("alerts").textContent = on ? "Turn off alerts" : "Turn on alerts";

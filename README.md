@@ -305,6 +305,18 @@ type `/hooks` in Codex once and approve the new hooks; Codex ignores them until 
   no reply from the dashboard until it has one.
 - **The question you are reading about:** when your question scrolls off the top, its first line
   stays there as a thin bar while you read the answer. Click it to go back to the question.
+- **Runs and their folders:** add `"run_env"` and `"run_folder"` to a cluster in `config.json` and
+  jobs that share a run are shown as one card. `run_env` names the job's environment variable that
+  holds the run's name; `run_folder` is that run's folder on this machine, with `{run}` for the name:
+  `{"context": "my-cluster", "run_env": "RUN_ID", "run_folder": "/mnt/runs/{run}"}`.
+  Click the card to open a panel with the folder's path and contents, its Markdown notes (the one
+  named `INSTRUCTION…` opens by itself; diagrams and equations are drawn), every job of the run,
+  and the end of the log. The dashboard only reads, and only sends Markdown files from inside the folder.
+- **Who is waiting for a job:** a command an agent left running that names a job shows on the job as
+  "watched by", and the command shows "watching" with the job's name. It is matched by name.
+- **Alerts for background work:** a Kubernetes job or background command that ends sends an alert
+  with its own icon, titled "K8s job · name" or "Background · name". Work that lasted under a
+  minute sends none, unless a Kubernetes job failed.
 - **Auto mode:** in auto mode Claude reports a permission request while it decides by itself, then
   usually just runs the command. The dashboard shows a request only once the terminal shows the
   prompt, or after the request has waited 20 seconds (8 outside tmux), so those stay quiet.
