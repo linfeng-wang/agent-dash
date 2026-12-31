@@ -185,6 +185,8 @@ main { display: flex; min-width: 0; min-height: 0; }
 #panel .top { padding: 26px 40px 14px; }
 #panel .top .bar { align-items: baseline; gap: 18px; color: var(--dim); }
 #panel h2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--ink); }
+#panel h2 { cursor: text; }
+#panel h2:hover { text-decoration: underline dotted var(--rest); text-underline-offset: 5px; }
 #panel .tools, #back { display: none; }
 /* Everything you have sent, in a panel on the right, to put back into the reply box. */
 #history { flex: none; display: flex; flex-direction: column; gap: 10px; width: 320px; min-height: 0; padding: 26px 20px 0;

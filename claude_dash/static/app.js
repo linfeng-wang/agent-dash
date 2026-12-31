@@ -124,15 +124,23 @@ function tool(text, label, onclick, className = "") {
 }
 
 // Hiding folds a run away. Removing takes it off the list until its next prompt.
+function rename(run) {
+  const label = prompt("Name for this run. Leave it empty to go back to the automatic name.", run.label || "");
+  if (label !== null) api(`/api/runs/${run.id}/label`, { label });
+}
+// The name at the top of the chat renames the run too.
+$("title").title = "Click to rename this run";
+$("title").onclick = () => {
+  const run = state.runs.find((r) => r.id === selected);
+  if (run) rename(run);
+};
+
 function tools(run, withMute) {
   const what = run.tmux ? `tmux session ${run.tmux.session}` : "this run";
   return el("div", { className: "tools" },
     withMute ? tool(run.muted ? "Unmute" : "Mute", `${run.muted ? "Turn on" : "Turn off"} alerts for ${what}`,
       () => api("/api/mute", { key: run.mute_key, muted: !run.muted })) : null,
-    tool("Rename", run.label ? "Change or clear the name you gave this run" : "Give this run a name of your own", () => {
-      const label = prompt("Name for this run. Leave it empty to go back to the automatic name.", run.label || "");
-      if (label !== null) api(`/api/runs/${run.id}/label`, { label });
-    }),
+    tool("Rename", run.label ? "Change or clear the name you gave this run" : "Give this run a name of your own", () => rename(run)),
     tool(run.hidden ? "Show" : "Hide", `${run.hidden ? "Show" : "Hide"} ${run.name}`,
       () => api(`/api/runs/${run.id}/hide`, { hidden: !run.hidden })),
     isActive(run) ? null : tool("Remove", `Remove ${run.name}`, () => remove(run.id)));
