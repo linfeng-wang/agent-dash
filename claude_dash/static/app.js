@@ -810,17 +810,6 @@ function jobRow(run, job) {
     job.using && !job.ended ? el("span", { className: "using" }, job.using) : null);
 }
 
-function agentRow(run, agent) {
-  const tasks = Object.values(agent.tasks);
-  return el("article", { className: "job" },
-    el("button", { className: "open", onclick: () => select(run.id) }, el("span", { className: "what" }, agent.name)),
-    el("button", { className: "quiet mention", title: "Put an exact reference to this in your reply",
-      onclick: () => mention(run, `the background agent "${agent.name}"`) }, "Mention"),
-    tasks.length ? meter(doneOf(tasks), tasks.length, "Tasks done") : movingBar(),
-    el("span", { className: "of" }, `${run.name} · agent${tasks.length ? ` · ${doneOf(tasks)} of ${tasks.length} tasks` : ""}`),
-    agent.activity ? el("span", { className: "doing", title: agent.activity }, agent.activity) : null);
-}
-
 // A Kubernetes job. It belongs to no run for certain, so Mention goes to the run you have open,
 // or to the run that last spoke of it.
 function podRow(job) {
@@ -845,17 +834,20 @@ function podRow(job) {
 }
 
 function drawJobs() {
-  const shown = state.runs.filter((run) => !run.hidden && run.host === state.here);
-  const going = [], ended = [];
-  for (const run of shown) {
-    for (const job of Object.values(run.jobs || {})) (job.ended ? ended : going).push([job.started, jobRow(run, job)]);
-    for (const agent of Object.values(run.agents)) if (agent.status === "running") going.push([0, agentRow(run, agent)]);
-  }
-  for (const job of state.pods || []) (job.ended ? ended : going).push([job.started, podRow(job)]);
-  const rows = [...going, ...ended].sort((a, b) => b[0] - a[0]).sort((a, b) => going.includes(b) - going.includes(a));
-  $("jobs").hidden = !rows.length;
-  $("jobsum").textContent = `Background · ${going.length ? `${going.length} running` : "none running"}`;
-  $("joblist").replaceChildren(...rows.map((row) => row[1]));
+  // Going first, then the newest first.
+  const order = (rows) => rows.sort((a, b) => a.ended - b.ended || b.started - a.started);
+  const pods = order((state.pods || []).map((job) => ({ ended: Boolean(job.ended), started: job.started, row: podRow(job) })));
+  const commands = order(state.runs.filter((run) => !run.hidden && run.host === state.here).flatMap((run) =>
+    Object.values(run.jobs || {}).map((job) => ({ ended: Boolean(job.ended), started: job.started, row: jobRow(run, job) }))));
+  const going = (rows) => rows.filter((row) => !row.ended).length;
+  const count = (name, rows) => `${name} · ${going(rows) ? `${going(rows)} running` : "none running"}`;
+  $("jobs").hidden = !pods.length && !commands.length;
+  $("jobsum").textContent = pods.length ? count("K8s jobs", pods) : count("Background commands", commands);
+  const heading = (text) => el("h4", {}, text);
+  $("joblist").replaceChildren(
+    ...pods.map((item) => item.row),
+    ...(pods.length && commands.length ? [heading(count("Background commands", commands))] : []),
+    ...commands.map((item) => item.row));
 }
 $("jobs").open = prefs.get("jobs", true);
 $("jobs").addEventListener("toggle", () => prefs.set("jobs", $("jobs").open));

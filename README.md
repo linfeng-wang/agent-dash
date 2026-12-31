@@ -308,8 +308,8 @@ type `/hooks` in Codex once and approve the new hooks; Codex ignores them until 
 - **Auto mode:** in auto mode Claude reports a permission request while it decides by itself, then
   usually just runs the command. The dashboard shows a request only once the terminal shows the
   prompt, or after the request has waited 20 seconds (8 outside tmux), so those stay quiet.
-- **Background work:** a panel at the bottom of the list shows every command an agent left running
-  in the background, and every agent still working. Each has a description, how long it has run,
+- **Background commands:** a panel at the bottom of the list shows every command an agent left
+  running in the background, each as its own card. Each has a description, how long it has run,
   the last line of its output, and the CPU and NVIDIA GPU it is using now. The bar shows real
   progress when the output says so (`45%`, `120/500`, `epoch 3 of 10`); otherwise it only moves.
   **Mention** puts an exact reference to the job (its task ID and output file) into the reply box
@@ -320,7 +320,7 @@ type `/hooks` in Codex once and approve the new hooks; Codex ignores them until 
   list, and **All runs** shows your messages from every run on the dashboard.
 - **Up key:** in an empty reply box, Up brings back the last message you sent in that run. Up again
   goes further back and Down comes forward, as in a terminal.
-- **Kubernetes jobs:** the same panel lists the jobs in clusters you name in
+- **K8s jobs:** the same panel, then headed "K8s jobs", lists first the jobs in clusters you name in
   `~/.config/claude-dash/config.json`, for example
   `"kubernetes": [{"context": "my-cluster", "namespace": "my-namespace"}]`, then `./dash install`.
   Each shows whether it is waiting, running, finished or failed, progress read from the pod's log,

@@ -72,15 +72,17 @@ header nav { display: flex; gap: 20px; margin-left: auto; }
 #list { flex: 1; overflow-y: auto; padding-bottom: 28px; }
 /* Background work, folded to one line at the bottom of the list. */
 #jobs { flex: none; border-top: 1px solid var(--rest); background: var(--soft); }
-#jobs .job + .job { border-top-color: var(--track); }
-#jobs > summary { color: var(--mid); font-weight: 600; }
-#jobs > summary { display: flex; gap: 8px; padding: 10px 28px; list-style: none; color: var(--dim); font-size: 14px; }
+#jobs > summary { display: flex; gap: 8px; padding: 10px 28px; list-style: none; color: var(--mid); font-size: 14px; font-weight: 600; }
 #jobs > summary::-webkit-details-marker { display: none; }
 #jobs > summary::after { content: "Show"; margin-left: auto; }
 #jobs[open] > summary::after { content: "Hide"; }
-#joblist { max-height: 38vh; overflow-y: auto; padding: 0 28px 12px; }
-.job { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 10px; align-items: baseline; padding: 8px 0; }
-.job + .job { border-top: 1px solid var(--line); }
+#joblist { max-height: 38vh; overflow-y: auto; padding: 0 20px 6px; }
+#joblist h4 { margin: 10px 8px 8px; color: var(--mid); font-size: 14px; font-weight: 600; }
+/* Each job is a card of its own, so two next to each other never run together. One that is going has a dark edge. */
+.job { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 10px; align-items: baseline; margin-bottom: 8px;
+  padding: 9px 12px; border: 1px solid var(--track); border-left: 3px solid var(--ink); border-radius: 8px; background: var(--bg); }
+.job.ended { border-left-color: var(--rest); }
+.job.waiting, .job.failed { border-left-color: var(--need); }
 .job .open { min-height: 0; padding: 0; background: none; text-align: left; min-width: 0; }
 .job .what { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; font-size: 14px; }
 .job .of, .job .doing, .job .using { display: block; grid-column: 1 / -1; overflow: hidden; white-space: nowrap;
