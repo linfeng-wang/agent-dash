@@ -305,6 +305,9 @@ type `/hooks` in Codex once and approve the new hooks; Codex ignores them until 
   no reply from the dashboard until it has one.
 - **The question you are reading about:** when your question scrolls off the top, its first line
   stays there as a thin bar while you read the answer. Click it to go back to the question.
+- **Auto mode:** in auto mode Claude reports a permission request while it decides by itself, then
+  usually just runs the command. The dashboard shows a request only once the terminal shows the
+  prompt, or after the request has waited 20 seconds (8 outside tmux), so those stay quiet.
 - **Background work:** a panel at the bottom of the list shows every command an agent left running
   in the background, and every agent still working. Each has a description, how long it has run,
   the last line of its output, and the CPU and NVIDIA GPU it is using now. The bar shows real

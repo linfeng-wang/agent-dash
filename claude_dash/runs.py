@@ -287,6 +287,8 @@ class Runs:
     def _on_permissionrequest(self, run, e):
         """Codex only. Claude's prompts come through approvals.py, which can answer them."""
         tool, args = e.get("tool_name") or "", e.get("tool_input") or {}
+        if run["agent"] != "codex":
+            return
         self.ask(run, {"id": None, "tool": tool, "summary": describe(tool, args), "passive": True,
                        "detail": detail(tool, args), "questions": None})
 

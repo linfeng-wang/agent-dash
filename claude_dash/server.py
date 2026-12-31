@@ -15,7 +15,10 @@ from aiohttp import web
 from . import config, jobs, models, names, phones, push, tmux, usage
 from .approvals import Approvals, Refused
 from .runner import Runner
-from .runs import Runs
+from .runs import QUESTION_TOOLS, Runs
+
+GRACE = 8        # seconds a permission request waits before it is shown, for a run outside tmux
+PANE_GRACE = 20  # the same for a run in tmux, where the prompt on screen shows it sooner
 
 STATIC = Path(__file__).parent / "static"
 
@@ -309,6 +312,8 @@ class Dashboard:
         if run["managed"]:  # runner.py is already asking you
             return web.Response(status=204)
         self._record(request, event)
+        if not await self.really_asks(request, run, event["tool_name"]):
+            return web.Response(status=204)
         args = event.get("tool_input") or {}
         waiting = asyncio.create_task(self.approvals.ask(run, event["tool_name"], args))
         try:
@@ -327,6 +332,21 @@ class Dashboard:
             decision["updatedInput"] = {**args, "answers": reply["answers"]}
         return web.json_response({"hookSpecificOutput": {
             "hookEventName": "PermissionRequest", "decision": decision}})
+
+    async def really_asks(self, request, run: dict, tool: str) -> bool:
+        """In auto mode Claude reports a permission request while it decides by itself, then mostly
+        just runs the command. So a request is shown only once the terminal shows the prompt, or
+        once the hook has waited longer than that decision takes."""
+        if tool in QUESTION_TOOLS:
+            return True  # a question or a plan is always for you
+        pane = run["tmux"] if run["host"] == self.cfg["host_name"] else None
+        for _ in range(PANE_GRACE if pane else GRACE):
+            if request.transport is None or request.transport.is_closing():
+                return False  # Claude went ahead without asking
+            if pane and await tmux.shows_prompt(pane):
+                return True
+            await asyncio.sleep(1)
+        return not (request.transport is None or request.transport.is_closing())
 
     async def stream(self, request):
         """Keeps an open page up to date."""

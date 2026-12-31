@@ -20,6 +20,8 @@ def cfg(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "STATE", tmp_path / "dash/state.json")
     monkeypatch.setattr(config, "CLAUDE_HOME", tmp_path / "claude")
     monkeypatch.setattr(config, "CODEX_HOME", tmp_path / "codex")
+    monkeypatch.setattr(server, "GRACE", 0)       # requests are shown at once in most tests
+    monkeypatch.setattr(server, "PANE_GRACE", 0)
     return config.load()
 
 
@@ -1082,6 +1084,31 @@ async def test_a_background_job(dash, tmp_path):
     job["ended"] -= 2 * 3600                       # an hour after it finished it leaves the list
     jobs.refresh([run])
     assert not run["jobs"]
+
+
+def test_a_claude_pane_that_asks():
+    assert tmux.asks(" Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and don't ask again\n   3. No\n")
+    assert not tmux.asks("● Bash(kubectl get jobs)\n✻ Determining… (17s)\n❯ \n  ⏵⏵ auto mode on\n")
+
+
+async def test_a_request_claude_decides_itself_stays_quiet(dash, tmp_path, monkeypatch):
+    """In auto mode the hook ends within seconds, when Claude has decided, and nothing was asked of you."""
+    monkeypatch.setattr(server, "PANE_GRACE", 30)
+    shown = {"prompt": False}
+    monkeypatch.setattr(tmux, "shows_prompt", lambda where: asyncio.sleep(0, shown["prompt"]))
+    pane = {**dash.reporter, "X-Dash-Tmux": "%1:0:5.0:node", "X-Dash-Socket": "/s"}
+    event = {"session_id": SID, "cwd": str(tmp_path), "hook_event_name": "UserPromptSubmit", "prompt": "go"}
+    await dash.client.post("/api/event", json=event, headers=pane)
+    ask = {**event, "hook_event_name": "PermissionRequest", "tool_name": "Bash", "tool_input": {"command": "kubectl get jobs"}}
+    hook = asyncio.create_task(dash.client.post("/api/ask", json=ask, headers=pane))
+    await asyncio.sleep(1.5)
+    run = dash.runs.runs[SID]
+    assert run["status"] == "running" and not run["request"]      # nothing on screen: not shown
+    shown["prompt"] = True                                         # the terminal now asks
+    await asyncio.sleep(1.5)
+    assert run["status"] == "needs_you" and run["request"]["summary"]
+    dash.approvals.answer(run, run["request"]["id"], {"allow": True})
+    assert (await (await hook).json())["hookSpecificOutput"]["decision"]["behavior"] == "allow"
 
 
 def test_the_session_a_codex_pane_shows():

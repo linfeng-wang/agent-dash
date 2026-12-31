@@ -97,6 +97,17 @@ def thread_shown(title: str) -> str:
     return re.sub(r"^[^\w\s]+\s+", "", name).strip()  # a spinner or mark in front
 
 
+def asks(screen: str) -> bool:
+    """Whether a Claude pane shows a permission prompt: a numbered list that starts with Yes."""
+    last = "\n".join([line for line in screen.splitlines() if line.strip()][-25:])
+    return re.search(r"^\W*1\. Yes\b", last, re.M) is not None
+
+
+async def shows_prompt(where: dict) -> bool:
+    screen = await _output("tmux", "-S", where["socket"], "capture-pane", "-p", "-t", where["pane_id"])
+    return asks(screen or "")
+
+
 def working(screen: str) -> bool:
     """Whether a Codex pane shows a command in progress, which it does not while it waits for you."""
     last = "\n".join([line for line in screen.splitlines() if line.strip()][-15:])
