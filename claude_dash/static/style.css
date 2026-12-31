@@ -71,7 +71,9 @@ header nav { display: flex; gap: 20px; margin-left: auto; }
 .menu input:not([type]) { flex: 1; min-width: 0; padding: 4px 8px; font-size: 15px; }
 #list { flex: 1; overflow-y: auto; padding-bottom: 28px; }
 /* Background work, folded to one line at the bottom of the list. */
-#jobs { flex: none; border-top: 1px solid var(--line); }
+#jobs { flex: none; border-top: 1px solid var(--rest); background: var(--soft); }
+#jobs .job + .job { border-top-color: var(--track); }
+#jobs > summary { color: var(--mid); font-weight: 600; }
 #jobs > summary { display: flex; gap: 8px; padding: 10px 28px; list-style: none; color: var(--dim); font-size: 14px; }
 #jobs > summary::-webkit-details-marker { display: none; }
 #jobs > summary::after { content: "Show"; margin-left: auto; }
