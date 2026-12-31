@@ -765,7 +765,7 @@ async def test_replying_to_codex(dash, cfg, tmp_path, monkeypatch):
     # Open in tmux: typed into the pane.
     typed = []
     run["tmux"] = tmux.parse("%1:0:5.0:node", "", "")
-    monkeypatch.setattr(tmux, "claude_is_in_pane", lambda where, pid: asyncio.sleep(0, True))
+    monkeypatch.setattr(tmux, "codex_is_in_pane", lambda where: asyncio.sleep(0, True))
     monkeypatch.setattr(tmux, "type_into", lambda where, text: asyncio.sleep(0, typed.append(text) or True))
     assert (await reply("carry on"))[0] == 200 and typed == ["carry on"]
     # Codex takes both through its /model command.
@@ -968,6 +968,50 @@ async def test_a_name_of_your_own(dash, tmp_path):
     # Empty goes back to the automatic name.
     await dash.client.post(f"/api/runs/{other}/label", headers=dash.owner, json={"label": ""})
     assert next(r for r in dash.runs.view() if r["id"] == other)["name"] == tmp_path.name
+
+
+async def test_codex_sessions_that_report_one_pane(dash, tmp_path, monkeypatch):
+    """Codex runs every session's hooks from one helper, so both report the first session's pane."""
+    first, second = SID, "22222222-2222-2222-2222-222222222222"
+    (tmp_path / "codex").mkdir(exist_ok=True)
+    (tmp_path / "codex/session_index.jsonl").write_text(
+        json.dumps({"id": first, "thread_name": "Fix A"}) + "\n" + json.dumps({"id": second, "thread_name": "Fix B"}) + "\n")
+    shared = {**dash.reporter, "X-Dash-Agent": "codex", "X-Dash-Pid": str(os.getpid()), "X-Dash-Socket": "/s",
+              "X-Dash-Tmux": "%1:0:0.0:node", "X-Dash-Title": "0:vm:Fix A | proj"}
+    event = {"session_id": first, "cwd": str(tmp_path), "hook_event_name": "UserPromptSubmit", "prompt": "a"}
+    await dash.client.post("/api/event", json=event, headers=shared)
+    await dash.client.post("/api/event", json={**event, "hook_event_name": "Stop"}, headers=shared)
+    await dash.client.post("/api/event", json={**event, "session_id": second, "prompt": "b"}, headers=shared)
+    runs = dash.runs.runs
+    assert runs[first]["tmux"]["pane_id"] == "%1"   # still listed, on its own pane
+    assert runs[second]["tmux"] is None             # not on the first session's pane
+
+    def pane(pane_id, index, title):
+        return {"pane_id": pane_id, "session": "0", "window": index, "pane": 0, "window_name": "node",
+                "socket": "/s", "title": title, "host": "vm", "named": False}
+    panes = {"%1": pane("%1", 0, "Fix A | proj"), "%2": pane("%2", 1, "⠋ Fix B | proj")}
+    monkeypatch.setattr(tmux, "panes", lambda socket: asyncio.sleep(0, panes if socket == "/s" else {}))
+    dash.name_tabs(dash.live())
+    await dash.place_codex(dash.live())
+    assert (runs[first]["tmux"]["pane_id"], runs[second]["tmux"]["pane_id"]) == ("%1", "%2")
+    # A new session in the first pane: the pane's title moves on, and the old run steps off it.
+    panes["%1"] = pane("%1", 0, "Something new | proj")
+    await dash.place_codex(dash.live())
+    assert runs[first]["tmux"]["pane_id"] == "%1"   # no other run claims it, so it stays
+    third = "33333333-3333-3333-3333-333333333333"
+    with (tmp_path / "codex/session_index.jsonl").open("a") as index:
+        index.write(json.dumps({"id": third, "thread_name": "Something new"}) + "\n")
+    await dash.client.post("/api/event", json={**event, "session_id": third, "prompt": "c"},
+                           headers={**shared, "X-Dash-Title": "0:vm:Something new | proj"})
+    dash.name_tabs(dash.live())
+    await dash.place_codex(dash.live())
+    assert first not in runs and runs[third]["tmux"]["pane_id"] == "%1"   # one session per pane
+
+
+def test_the_session_a_codex_pane_shows():
+    assert tmux.thread_shown("Fix the tests | finance") == "Fix the tests"
+    assert tmux.thread_shown("⠋ Fix the tests | finance") == "Fix the tests"
+    assert tmux.thread_shown("zsh") == "zsh"
 
 
 def test_a_codex_pane_that_is_working():

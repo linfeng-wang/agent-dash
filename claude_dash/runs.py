@@ -198,7 +198,7 @@ class Runs:
         run = self.get(run_id, host, e.get("cwd") or "", agent)
         run["tmux"] = tmux or run["tmux"]
         if name in ("SessionStart", "UserPromptSubmit") and run["tmux"]:
-            self._takes_the_pane(run)
+            self.takes_the_pane(run)
         run["window"] = (e.get("context_window") or {}).get("context_window_size") or run["window"]
         if run["agent"] == "codex" and pid and name != "SessionEnd":
             run["pid"] = pid  # Codex keeps no list of open sessions, so its hook says who it is
@@ -215,7 +215,7 @@ class Runs:
                 return
         handler(run, e)
 
-    def _takes_the_pane(self, run: dict) -> None:
+    def takes_the_pane(self, run: dict) -> None:
         """A pane holds one session. An earlier one there that has stopped is the same work, older."""
         pane = run["tmux"].get("pane_id")
         for other in list(self.runs.values()):

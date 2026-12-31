@@ -63,6 +63,28 @@ async def claude_is_in_pane(where: dict, pid: int) -> bool:
     return in_mode == "0" and in_front and pane_tty.removeprefix("/dev/") == tty.removeprefix("/dev/")
 
 
+async def codex_is_in_pane(where: dict) -> bool:
+    """True only if Codex is what the pane is showing right now.
+
+    Codex reports from a helper that all its sessions share, so its process id says nothing about
+    the pane. What runs in front on the pane's terminal does.
+    """
+    if not shutil.which("tmux"):
+        return False
+    info = await _output("tmux", "-S", where["socket"], "display-message", "-p",
+                         "-t", where["pane_id"], "#{pane_tty} #{pane_in_mode}")
+    if not info or not info.endswith(" 0"):
+        return False
+    front = await _output("ps", "-t", info.rsplit(" ", 1)[0].removeprefix("/dev/"), "-o", "stat=,args=") or ""
+    return any("+" in line.split()[0] and "codex" in line.lower() for line in front.splitlines() if line.strip())
+
+
+def thread_shown(title: str) -> str:
+    """The session a Codex pane shows. Codex titles its pane "Fix the tests | finance"."""
+    name = title.rsplit(" | ", 1)[0] if " | " in title else title
+    return re.sub(r"^[^\w\s]+\s+", "", name).strip()  # a spinner or mark in front
+
+
 def working(screen: str) -> bool:
     """Whether a Codex pane shows a command in progress, which it does not while it waits for you."""
     last = "\n".join([line for line in screen.splitlines() if line.strip()][-15:])

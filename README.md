@@ -10,7 +10,7 @@ One web page for all your Claude Code and Codex runs, on your laptop and your ph
   window that floats on your Mac's screen.
 
 It runs on the machine where the agents run, a VM or your laptop. It reads their session files
-and types your replies into their tmux panes. It was called Agent Dash before it tracked Codex.
+and types your replies into their tmux panes. It was called Claude Dash before it tracked Codex.
 
 ## Start here: a new VM, your laptop and your phone
 
@@ -299,6 +299,10 @@ type `/hooks` in Codex once and approve the new hooks; Codex ignores them until 
   that you can open. What is left of each agent's plan is at the bottom.
 - **Resizing:** drag the line between the list and the chat. Double-click it to reset. Each browser
   remembers its own width.
+- **Several Codex sessions:** Codex reports all its sessions through one shared helper, so the
+  dashboard finds each session's pane by the pane's title, which Codex sets to the session's name.
+  A session that has no name yet, or whose pane it cannot tell, shows no tmux position and takes
+  no reply from the dashboard until it has one.
 - **One session per pane:** when you start a new session in a tmux pane, the stopped one that was
   there before leaves the list.
 - **Clearing:** a run that is not working leaves the list by itself after 7 days without activity,

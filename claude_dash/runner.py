@@ -53,8 +53,7 @@ class Runner:
             raise Refused("Answer its request first")
         if run["id"] in self.jobs or run["status"] == "running":
             # An agent in a terminal takes a message in while it works. One we run does not.
-            in_pane = pid is not None and run["tmux"] and await tmux.claude_is_in_pane(run["tmux"], pid)
-            if run["id"] in self.jobs or not in_pane:
+            if run["id"] in self.jobs or not await self._in_pane(run, pid):
                 raise Refused(f"{run['agent'].capitalize()} is still working on this run")
             await self._type(run, {}, prompt)
             return run["id"]
@@ -79,6 +78,15 @@ class Runner:
         self._launch(copy_id, run["cwd"], prompt, resume=run["id"],
                      session_id=copy_id, fork_session=True)
         return copy_id
+
+    @staticmethod
+    async def _in_pane(run: dict, pid: int | None) -> bool:
+        """Whether the run's agent is what its tmux pane shows, so typing there reaches it."""
+        if not run["tmux"] or pid is None:
+            return False
+        if run["agent"] == "codex":
+            return await tmux.codex_is_in_pane(run["tmux"])
+        return await tmux.claude_is_in_pane(run["tmux"], pid)
 
     async def _type(self, run: dict, choice: dict, prompt: str) -> None:
         """Type a new model or effort into the run's pane as the agent's own command, then the prompt.
@@ -118,10 +126,10 @@ class Runner:
             self.runs.begin_turn(run, prompt)
             self.jobs[run["id"]] = asyncio.create_task(self._work_codex(run, prompt))
             self.changed()
-        elif run["tmux"] and await tmux.claude_is_in_pane(run["tmux"], pid):
+        elif await self._in_pane(run, pid):
             await self._type(run, choice, prompt)
         else:
-            raise Refused("This Codex run is open outside tmux, so reply in its own terminal")
+            raise Refused("This Codex run is open outside tmux, or the dashboard cannot tell its pane, so reply in its own terminal")
         return run["id"]
 
     @staticmethod
@@ -264,7 +272,7 @@ class Runner:
         elif client:
             self.approvals.deny_all(run, "The user stopped the run.")
             await client.interrupt()
-        elif run["tmux"] and pid is not None and await tmux.claude_is_in_pane(run["tmux"], pid):
+        elif await self._in_pane(run, pid):
             # The same as pressing Escape in the terminal. Neither agent reports it, so note it here.
             if not await tmux.press_escape(run["tmux"]):
                 raise Refused("Could not reach the tmux pane")

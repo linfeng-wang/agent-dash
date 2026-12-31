@@ -679,8 +679,10 @@ function drawPanel() {
       : `${agentName(run)} is working. You can reply when it stops.`)
     : !run.open || !run.pid ? ""
     : !run.tmux ? "This run is still open elsewhere, so your reply continues in a copy."
-    : run.agent === "codex" ? "Your reply is typed into its tmux pane."
-    : "Your reply is typed into its tmux pane. A model or effort you pick also becomes Claude's default.";
+    : "";
+  // Where a choice outlasts the run, the pickers say so when you point at them.
+  $("model").title = $("effort").title = run.agent !== "codex" && inPane && !elsewhere && !working
+    ? "A model or effort you pick also becomes Claude's default." : "";
   fitReply();
   sendOrStop();
   const same = $("thread").children[reading];

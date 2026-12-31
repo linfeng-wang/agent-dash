@@ -97,6 +97,7 @@ class Dashboard:
                 await asyncio.to_thread(self.usage.refresh, [
                     r for r in self.runs.runs.values() if r["host"] == self.cfg["host_name"]])
                 await self.follow_panes(live)
+                await self.place_codex(live)
                 await self.drop_passed_requests()
                 due = self.runs.tick(live, self.cfg["host_name"])
                 if json.dumps([self.runs.view(), self.usage.view()]) != before:
@@ -239,9 +240,47 @@ class Dashboard:
                         for name in ("X-Dash-Tmux", "X-Dash-Title"))
         agent = "codex" if request.headers.get("X-Dash-Agent") == "codex" else "claude"
         pid = request.headers.get("X-Dash-Pid", "")
-        self.runs.event(event, request.headers.get("X-Dash-Host", ""), tmux.parse(
-            where, request.headers.get("X-Dash-Socket", ""), title),
-            agent, int(pid) if pid.isdigit() else None)
+        pane = tmux.parse(where, request.headers.get("X-Dash-Socket", ""), title)
+        if agent == "codex" and pane and self.shows_another_codex(pane, event.get("session_id", "")):
+            pane = None
+        self.runs.event(event, request.headers.get("X-Dash-Host", ""), pane,
+                        agent, int(pid) if pid.isdigit() else None)
+
+    def shows_another_codex(self, pane: dict, session: str) -> bool:
+        """Codex runs the hooks of all its sessions from one shared helper, so each reports the pane
+        of the first. The pane's title names the session it really shows."""
+        mine = self.tabs.codex(session)
+        shown = tmux.thread_shown(pane["title"])
+        return bool(shown) and shown != mine and shown in self.tabs.codex_names.values()
+
+    async def place_codex(self, live: dict[str, dict]) -> None:
+        """Put each open Codex session on the pane whose title names it, and off a pane that names another."""
+        runs = sorted((r for r in self.runs.runs.values() if r["agent"] == "codex" and r["id"] in live
+                       and r["host"] == self.cfg["host_name"] and not r["managed"]),
+                      key=lambda r: -r["updated"])
+        if not runs:
+            return
+        sockets = {(r["tmux"] or {}).get("socket", "") for r in self.runs.runs.values()
+                   if r["host"] == self.cfg["host_name"]} | {""}
+        panes = [pane for socket in sorted(sockets) for pane in (await tmux.panes(socket)).values()]
+        shown: dict[tuple, dict] = {}  # pane -> the run it shows; the latest run wins a shared name
+        for run in runs:
+            now = (run["tmux"] or {}).get("pane_id")
+            named = [p for p in panes if run["tab"] and tmux.thread_shown(p["title"]) == run["tab"]
+                     and (p["socket"], p["pane_id"]) not in shown]
+            if named:
+                pane = next((p for p in named if p["pane_id"] == now), named[0])
+                shown[pane["socket"], pane["pane_id"]] = run
+                if pane["pane_id"] != now:
+                    run["tmux"] = pane
+                    self.runs.takes_the_pane(run)
+                run["tmux"] = pane
+        titled = {(p["socket"], p["pane_id"]): p for p in panes}
+        for run in runs:
+            pane = run["tmux"] and (run["tmux"]["socket"], run["tmux"]["pane_id"])
+            if pane and (shown.get(pane, run) is not run
+                         or pane in titled and self.shows_another_codex(titled[pane], run["id"])):
+                run["tmux"] = None  # that pane shows another session
 
     async def ask(self, request):
         """A permission prompt from any run. Holds the hook until you answer."""
