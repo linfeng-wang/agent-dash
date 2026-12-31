@@ -40,6 +40,18 @@ async def panes(socket: str) -> dict[str, dict]:
     return {pane["pane_id"]: pane for pane in found if pane}
 
 
+async def pane_ids(socket: str) -> set[str] | None:
+    """The panes one tmux server has now. None if it could not be asked, which is not the same as none."""
+    if not shutil.which("tmux"):
+        return None
+    try:
+        async with asyncio.timeout(5):
+            listed = await _output("tmux", *(("-S", socket) if socket else ()), "list-panes", "-a", "-F", "#{pane_id}")
+    except TimeoutError:
+        return None
+    return None if listed is None else set(listed.split())
+
+
 async def claude_is_in_pane(where: dict, pid: int) -> bool:
     """True only if that Claude process is what the pane is showing right now.
 

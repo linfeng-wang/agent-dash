@@ -98,6 +98,7 @@ class Dashboard:
                     r for r in self.runs.runs.values() if r["host"] == self.cfg["host_name"]])
                 await self.follow_panes(live)
                 await self.place_codex(live)
+                await self.drop_closed_panes()
                 await self.drop_passed_requests()
                 due = self.runs.tick(live, self.cfg["host_name"])
                 if json.dumps([self.runs.view(), self.usage.view()]) != before:
@@ -128,6 +129,19 @@ class Dashboard:
                 title = (self.tabs.codex(run["id"]) if run["agent"] == "codex" else
                          self.tabs.title(run["id"], live.get(run["id"], {}).get("name", "")))
                 run["tab"] = title or run["tab"]
+
+    async def drop_closed_panes(self) -> None:
+        """A run in tmux is listed only while its pane exists. Closing the pane or its window removes it."""
+        here = [r for r in self.runs.runs.values() if r["tmux"] and r["host"] == self.cfg["host_name"]
+                and not r["managed"] and r["id"] not in self.runner.jobs]
+        there: dict[str, set[str] | None] = {}
+        for run in here:
+            socket = run["tmux"]["socket"]
+            if socket not in there:
+                there[socket] = await tmux.pane_ids(socket)
+            # A tmux server that does not answer may be restarting, so only a clear answer counts.
+            if there[socket] is not None and run["tmux"]["pane_id"] not in there[socket]:
+                del self.runs.runs[run["id"]]
 
     async def drop_passed_requests(self) -> None:
         """Codex announces a permission request, then often runs the command without asking.

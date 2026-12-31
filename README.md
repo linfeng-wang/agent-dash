@@ -303,6 +303,10 @@ type `/hooks` in Codex once and approve the new hooks; Codex ignores them until 
   dashboard finds each session's pane by the pane's title, which Codex sets to the session's name.
   A session that has no name yet, or whose pane it cannot tell, shows no tmux position and takes
   no reply from the dashboard until it has one.
+- **The question you are reading about:** when your question scrolls off the top, its first line
+  stays there as a thin bar while you read the answer. Click it to go back to the question.
+- **Closed panes:** a run in tmux is listed only while its pane exists. When you close the pane or
+  its window, the run leaves the list. Runs outside tmux are not affected.
 - **One session per pane:** when you start a new session in a tmux pane, the stopped one that was
   there before leaves the list.
 - **Clearing:** a run that is not working leaves the list by itself after 7 days without activity,

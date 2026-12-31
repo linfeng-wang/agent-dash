@@ -1008,6 +1008,25 @@ async def test_codex_sessions_that_report_one_pane(dash, tmp_path, monkeypatch):
     assert first not in runs and runs[third]["tmux"]["pane_id"] == "%1"   # one session per pane
 
 
+async def test_a_run_goes_when_its_pane_is_closed(dash, tmp_path, monkeypatch):
+    def start(session, pane):
+        return dash.client.post("/api/event", headers={**dash.reporter, "X-Dash-Tmux": pane, "X-Dash-Socket": "/s"}, json={
+            "session_id": session, "cwd": str(tmp_path), "hook_event_name": "UserPromptSubmit", "prompt": "go"})
+    other = "22222222-2222-2222-2222-222222222222"
+    await start(SID, "%1:0:0.0:node")
+    await start(other, "%2:0:1.0:node")
+    await dash.client.post("/api/event", headers=dash.reporter, json={      # one that is not in tmux
+        "session_id": "33333333-3333-3333-3333-333333333333", "cwd": str(tmp_path),
+        "hook_event_name": "UserPromptSubmit", "prompt": "go"})
+    # tmux does not answer: nothing is known, so nothing goes.
+    monkeypatch.setattr(tmux, "pane_ids", lambda socket: asyncio.sleep(0, None))
+    await dash.drop_closed_panes()
+    assert len(dash.runs.runs) == 3
+    monkeypatch.setattr(tmux, "pane_ids", lambda socket: asyncio.sleep(0, {"%2"}))
+    await dash.drop_closed_panes()
+    assert SID not in dash.runs.runs and other in dash.runs.runs and len(dash.runs.runs) == 2
+
+
 def test_the_session_a_codex_pane_shows():
     assert tmux.thread_shown("Fix the tests | finance") == "Fix the tests"
     assert tmux.thread_shown("⠋ Fix the tests | finance") == "Fix the tests"

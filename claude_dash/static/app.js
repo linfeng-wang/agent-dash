@@ -698,7 +698,24 @@ function showLatest() {
   const chat = $("chat");
   atBottom = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 40;
   $("latest").hidden = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 400;
+  showAsked();
 }
+
+// Once your question has scrolled off the top, its first line stays there while you read the answer.
+let askedNode = null;
+function showAsked() {
+  const top = $("chat").getBoundingClientRect().top;
+  askedNode = null;
+  for (const node of $("thread").children) {
+    const box = node.getBoundingClientRect();
+    if (box.top >= top) break;
+    if (node.classList.contains("you")) askedNode = box.bottom <= top ? node : null;
+  }
+  const line = askedNode?.querySelector(".text").textContent.split("\n").find((text) => text.trim()) || "";
+  $("asked").hidden = !line;
+  if (line) $("asked").replaceChildren(el("span", {}, line.trim()));
+}
+$("asked").onclick = () => askedNode?.scrollIntoView({ block: "start" });
 $("chat").addEventListener("scroll", showLatest, { passive: true });
 $("latest").onclick = () => $("chat").scrollTo({ top: $("chat").scrollHeight, behavior: "smooth" });
 

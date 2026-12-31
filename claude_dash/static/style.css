@@ -169,6 +169,11 @@ main { display: flex; min-width: 0; min-height: 0; }
 #chat { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 40px; overscroll-behavior: contain; }
 /* Answers read best in a column of about 70 characters, centred when the panel is wide. */
 #chat, #reply { --col: 43rem; }
+/* The question whose answer you are reading, kept in sight as one thin line. */
+#askedspot { position: relative; height: 0; z-index: 2; }
+#asked { position: absolute; inset: 0 0 auto; min-height: 0; padding: 6px 40px; border-radius: 0;
+  border-bottom: 1px solid var(--line); background: var(--bg); color: var(--mid); font-size: 13px; text-align: left; }
+#asked span { display: block; max-width: 43rem; margin: 0 auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .day, .message.you, .message > time, .message > .steps, .message > .more, #agents, #request, #outcome {
   max-width: var(--col); margin-left: auto; margin-right: auto; }
 .message.claude .text > * { max-width: var(--col); margin-left: auto; margin-right: auto; }
