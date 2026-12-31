@@ -201,7 +201,7 @@ const about = (run) => [`${agentName(run)}: ${run.name}`, `Started with: ${run.t
 const look = (run) => `${run.status}${run.quiet ? " stuck" : ""}${isDone(run) ? " finished" : ""}`;
 
 function row(run, open, mini = false) {
-  return el("article", { className: `run ${look(run)}${!mini && run.id === selected ? " selected" : ""}`,
+  return el("article", { className: `run ${look(run)}${run.unread ? " unread" : ""}${!mini && run.id === selected ? " selected" : ""}`,
       title: about(run) },
     el("span", { className: "dot" }),
     el("button", { className: "open", onclick: () => open(run.id) },
@@ -599,6 +599,11 @@ function drawPanel() {
   $("panel").hidden = !run;
   $("nothing").hidden = Boolean(run);
   if (!run) { drawnRun = null; return; }
+  // Opening a run you have not looked at since it finished takes its mark off.
+  if (run.unread && document.visibilityState === "visible" && markingSeen !== run.id) {
+    markingSeen = run.id;
+    api(`/api/runs/${run.id}/seen`, {}).finally(() => { markingSeen = null; });
+  }
   const chat = $("chat");
   const switched = drawnRun !== run.id;
   // Follow new messages only while you are at the bottom. If you have scrolled up to read, stay put.
@@ -692,6 +697,7 @@ function drawPanel() {
   showLatest();
 }
 
+let markingSeen = null;  // the run whose "finished" mark is being taken off
 let atBottom = true;     // whether you are reading the newest lines
 let drawnLatest = null;
 function showLatest() {

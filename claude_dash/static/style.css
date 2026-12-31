@@ -95,6 +95,10 @@ header nav { display: flex; gap: 20px; margin-left: auto; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink); }
 .needs_you .dot, .waiting .dot, .stuck .dot, .failed .dot { background: var(--need); }
 .finished .dot, .idle .dot, .done .dot { background: none; box-shadow: inset 0 0 0 1.5px var(--rest); }
+/* Finished since you last opened it: a filled dot and a bold name, until you look. */
+.run.unread .dot { background: var(--ink); box-shadow: none; }
+.run.unread.needs_you .dot, .run.unread.waiting .dot, .run.unread.failed .dot { background: var(--need); }
+.run.unread .name .what { color: var(--ink); font-weight: 600; }
 .run > .open { display: flex; align-items: baseline; gap: 9px; min-height: 0; padding: 0; background: none;
   font-size: 15px; text-align: left; }
 .run > .open:hover { opacity: 1; }

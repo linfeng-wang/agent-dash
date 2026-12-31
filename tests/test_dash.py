@@ -1027,6 +1027,23 @@ async def test_a_run_goes_when_its_pane_is_closed(dash, tmp_path, monkeypatch):
     assert SID not in dash.runs.runs and other in dash.runs.runs and len(dash.runs.runs) == 2
 
 
+async def test_a_finished_run_is_marked_until_opened(dash, tmp_path):
+    event = {"session_id": SID, "cwd": str(tmp_path), "hook_event_name": "UserPromptSubmit", "prompt": "go"}
+    send = lambda **more: dash.client.post("/api/event", json={**event, **more}, headers=dash.reporter)
+    await send()
+    assert not dash.runs.runs[SID]["unread"]
+    await send(hook_event_name="Stop")
+    assert dash.runs.view()[0]["unread"]
+    assert (await dash.client.post(f"/api/runs/{SID}/seen", headers=dash.owner, json={})).status == 200
+    assert not dash.runs.runs[SID]["unread"]
+    await send(hook_event_name="Stop")          # nothing new has finished
+    assert not dash.runs.runs[SID]["unread"]
+    await send()
+    await send(hook_event_name="Stop")
+    await send()                                # a new turn clears the mark too
+    assert not dash.runs.runs[SID]["unread"]
+
+
 def test_the_session_a_codex_pane_shows():
     assert tmux.thread_shown("Fix the tests | finance") == "Fix the tests"
     assert tmux.thread_shown("⠋ Fix the tests | finance") == "Fix the tests"

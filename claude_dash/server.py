@@ -464,6 +464,12 @@ class Dashboard:
         self.changed()
         return web.json_response({"ok": True})
 
+    async def seen(self, request):
+        """You have opened the run, so its finished mark goes."""
+        self._run(request)["unread"] = False
+        self.changed()
+        return web.json_response({"ok": True})
+
     async def label(self, request):
         """A name of your own for a run. Empty goes back to the name the dashboard works out."""
         self._run(request)["label"] = " ".join(str((await request.json())["label"]).split())[:60]
@@ -560,6 +566,7 @@ class Dashboard:
             web.post("/api/runs/{id}/stop", self.stop),
             web.post("/api/runs/{id}/hide", self.hide),
             web.post("/api/runs/{id}/label", self.label),
+            web.post("/api/runs/{id}/seen", self.seen),
             web.post("/api/runs/{id}/done", self.done),
             web.delete("/api/runs/{id}", self.dismiss),
             web.post("/api/runs/{id}/show", self.show),

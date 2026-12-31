@@ -96,7 +96,7 @@ class Runs:
         self.runs = runs
         for run in runs.values():
             # These may be missing if an older version saved the run.
-            for name, value in (("label", ""), ("hidden", False), ("question", ""), ("wrapped_up", False),
+            for name, value in (("unread", False), ("label", ""), ("hidden", False), ("question", ""), ("wrapped_up", False),
                                 ("tab", ""), ("agents", {}), ("agent_names", []), ("agents_left", False),
                                 ("agent", "claude"), ("model", None), ("effort", None),
                                 ("context", None), ("window", None), ("steps", []),
@@ -120,6 +120,7 @@ class Runs:
                 "request": None, "managed": False, "open": True, "quiet": False,
                 "turn_started": now, "turn_ended": None, "updated": now,
                 "alert": None, "pid": None, "tool_seen": False, "tmux": None,
+                "unread": False,  # finished since you last opened it
                 "label": "",  # a name you typed on the dashboard, shown instead of the one it worked out
                 "hidden": False, "question": "", "wrapped_up": False,
                 "agents": {}, "agent_names": [], "agents_left": False,
@@ -133,6 +134,10 @@ class Runs:
         return self.runs[run_id]
 
     def _set(self, run: dict, status: str, activity: str | None = None) -> None:
+        if status in ("done", "failed", "waiting") and run["status"] in ("running", "needs_you"):
+            run["unread"] = True  # it has just finished; stays marked until you open it
+        elif status == "running":
+            run["unread"] = False
         run["status"] = status
         if activity is not None:
             run["activity"] = activity

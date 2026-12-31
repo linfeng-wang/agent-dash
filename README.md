@@ -305,6 +305,8 @@ type `/hooks` in Codex once and approve the new hooks; Codex ignores them until 
   no reply from the dashboard until it has one.
 - **The question you are reading about:** when your question scrolls off the top, its first line
   stays there as a thin bar while you read the answer. Click it to go back to the question.
+- **Finished, not yet opened:** a run that has just finished shows a filled dot and a bold name in
+  the list. The mark goes when you open the run, on any device, or when its next turn starts.
 - **Closed panes:** a run in tmux is listed only while its pane exists. When you close the pane or
   its window, the run leaves the list. Runs outside tmux are not affected.
 - **One session per pane:** when you start a new session in a tmux pane, the stopped one that was
