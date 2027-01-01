@@ -779,11 +779,59 @@ function drawHistory() {
       el("span", { className: "meta" }, `${new Date(m.at * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}${$("historyall").checked ? ` · ${run.name}` : ""}`)))
     : [el("p", { className: "dim" }, find ? "Nothing matches." : "Nothing sent yet.")]));
 }
-$("historybtn").onclick = () => { $("history").hidden = !$("history").hidden; prefs.set("history", !$("history").hidden); drawHistory(); };
+$("historybtn").onclick = () => { $("history").hidden = !$("history").hidden; if (!$("history").hidden) $("notes").hidden = true; prefs.set("history", !$("history").hidden); drawHistory(); };
 $("historyclose").onclick = () => { $("history").hidden = true; prefs.set("history", false); };
 $("historyfind").addEventListener("input", drawHistory);
 $("historyall").addEventListener("change", drawHistory);
 if (prefs.get("history", false) && !matchMedia("(max-width: 820px)").matches) $("history").hidden = false;
+
+// ---- notes: things to keep, and commands to send later. Kept by the dashboard, so every device has them ----
+function drawNotes() {
+  const all = state.notes || [];
+  const mine = all.filter((note) => note.run === selected).length;
+  $("notesbtn").textContent = mine ? `Notes ${mine}` : "Notes";
+  $("notesbtn").classList.toggle("has", mine > 0);
+  if ($("notes").hidden) return;
+  const shown = all.filter((note) => note.run === selected || $("notesall").checked);
+  const stamp = (at) => new Date(at * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  const runOf = (note) => (note.run ? (state.runs.find((r) => r.id === note.run) || {}).name || "another run" : "all runs");
+  $("noteslist").replaceChildren(...(shown.length ? shown.map((note) =>
+    el("article", {}, el("p", { className: "said" }, note.text),
+      el("div", { className: "bar" },
+        el("button", { type: "button", className: "quiet use", title: "Put this into the reply box", onclick: () => {
+          const box = $("text");
+          box.value = box.value.trim() ? `${box.value.replace(/\s+$/, "")}\n${note.text}` : note.text;
+          box.dispatchEvent(new Event("input"));
+          box.focus();
+          if (matchMedia("(max-width: 820px)").matches) $("notes").hidden = true;
+        } }, "Use"),
+        el("button", { type: "button", className: "quiet", onclick: () => api(`/api/notes/${note.id}`, undefined, "DELETE") }, "Delete"),
+        el("span", { className: "meta" }, `${note.run === selected ? "" : `${runOf(note)} · `}${stamp(note.at)}`))))
+    : [el("p", { className: "dim" }, $("notesall").checked ? "Nothing saved yet." : "Nothing saved for this run yet.")]));
+}
+// With "All runs" ticked a new note is for all runs; otherwise it belongs to the run you have open.
+const saveNote = (text) => api("/api/notes", { text, run: $("notesall").checked ? "" : selected || "" });
+$("notesbtn").onclick = () => {
+  $("notes").hidden = !$("notes").hidden;
+  if (!$("notes").hidden) $("history").hidden = true;   // one side panel at a time
+  drawNotes();
+};
+$("notesclose").onclick = () => { $("notes").hidden = true; };
+$("notesall").addEventListener("change", drawNotes);
+$("notesnew").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!$("notestext").value.trim()) return toast("Type a note first");
+  if (await saveNote($("notestext").value)) $("notestext").value = "";
+});
+$("notesfrombox").onclick = async () => {
+  const box = $("text");
+  if (!box.value.trim()) return toast("The reply box is empty");
+  if (await saveNote(box.value)) {
+    box.value = "";
+    delete drafts[selected];
+    box.dispatchEvent(new Event("input"));
+  }
+};
 
 // ---- background work: commands and agents that carry on while you do something else ----
 // Puts an exact reference to a job into the reply box of its run.
@@ -928,6 +976,7 @@ function draw() {
   drawJobs();
   drawPanel();
   drawHistory();
+  drawNotes();
   $("here").textContent = $("machine").textContent = machine(state.here);
   if (document.activeElement !== $("rename")) $("rename").value = machine(state.here);
   $("folders").replaceChildren(...[...new Set(state.runs.filter((r) => r.host === state.here).map((r) => r.cwd))]

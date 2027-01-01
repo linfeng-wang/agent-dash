@@ -333,6 +333,11 @@ type `/hooks` in Codex once and approve the new hooks; Codex ignores them until 
 - **Your reply shows at once:** a reply sent to a run in tmux appears in the chat straight away.
   While the agent is still working it is marked "waiting for the agent to take it in"; the mark
   goes when the agent reads it. A slash command such as `/compact` is shown as sent.
+- **Notes:** **Notes** under the reply box opens a panel for things to keep and commands to send
+  later. **Use** puts a note into the reply box; nothing is ever sent by itself. **Save the reply
+  box** parks what you have typed. Notes belong to the run you have open, or to all runs when
+  **All runs** is ticked. The dashboard keeps them, so your phone and your laptop show the same
+  notes, and a run's notes stay with its tmux pane. Notes of a removed run move to all runs.
 - **Up key:** in an empty reply box, Up brings back the last message you sent in that run. Up again
   goes further back and Down comes forward, as in a terminal.
 - **K8s jobs:** the same panel, then headed "K8s jobs", lists first the jobs in clusters you name in

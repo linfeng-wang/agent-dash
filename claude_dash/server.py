@@ -17,6 +17,8 @@ from .approvals import Approvals, Refused
 from .runner import Runner
 from .runs import QUESTION_TOOLS, Runs
 
+NOTE_LIMIT = 20_000   # characters in one note
+NOTES_KEPT = 500
 GRACE = 8        # seconds a permission request waits before it is shown, for a run outside tmux
 PANE_GRACE = 20  # the same for a run in tmux, where the prompt on screen shows it sooner
 
@@ -78,6 +80,7 @@ class Dashboard:
             self.devices = saved["devices"]
             self.phones.list = saved.get("phones", [])
             self.runs.muted = set(saved["muted"])
+            self.runs.notes = saved.get("notes", [])
             self.runs.restore(saved["runs"])
 
     def changed(self) -> None:
@@ -90,7 +93,7 @@ class Dashboard:
             self.unsaved = False
             config.write_private(config.STATE, json.dumps(
                 {"runs": self.runs.dump(), "devices": self.devices, "phones": self.phones.list,
-                 "muted": sorted(self.runs.muted)}))
+                 "muted": sorted(self.runs.muted), "notes": self.runs.notes}))
 
     async def watch(self) -> None:
         """Every two seconds: look for trouble, send alerts, save."""
@@ -389,7 +392,7 @@ class Dashboard:
                     if not self._who(request):
                         break  # signed out since this page was opened
                     data = {"here": self.cfg["host_name"],
-                            "name": self.cfg.get("label") or self.cfg["host_name"], "runs": self.runs.view(),
+                            "name": self.cfg.get("label") or self.cfg["host_name"], "runs": self.runs.view(), "notes": self.runs.notes_view(),
                             "muted": sorted(self.runs.muted), "models": models.offered(self.cfg), "usage": self.usage.view(),
                             "pods": self.pods.view(list(self.runs.runs.values())),
                             "build": built(), "window": bool(self.windows), "wanted": self.wanted, "me": me,
@@ -545,6 +548,24 @@ class Dashboard:
         self.changed()
         return web.json_response({"ok": True})
 
+    async def note(self, request):
+        """Keep a note or a command for later. Nothing is ever sent from here by itself."""
+        data = await request.json()
+        text = str(data.get("text") or "").strip()[:NOTE_LIMIT]
+        if not text:
+            raise Refused("Type a note first")
+        run = str(data.get("run") or "")
+        self.runs.notes.append({"id": secrets.token_hex(6), "run": run if run in self.runs.runs else "",
+                                "text": text, "at": time.time()})
+        del self.runs.notes[:-NOTES_KEPT]
+        self.changed()
+        return web.json_response({"ok": True})
+
+    async def note_remove(self, request):
+        self.runs.notes = [n for n in self.runs.notes if n["id"] != request.match_info["id"]]
+        self.changed()
+        return web.json_response({"ok": True})
+
     async def hide(self, request):
         self._run(request)["hidden"] = (await request.json())["hidden"] is True
         self.changed()
@@ -639,6 +660,8 @@ class Dashboard:
             web.post("/api/runs/{id}/done", self.done),
             web.delete("/api/runs/{id}", self.dismiss),
             web.post("/api/runs/{id}/show", self.show),
+            web.post("/api/notes", self.note),
+            web.delete("/api/notes/{id}", self.note_remove),
             web.get("/api/window", self.window),
             web.get("/api/jobs/folder", self.job_folder),
             web.get("/api/jobs/note", self.job_note),

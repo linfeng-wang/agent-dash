@@ -1217,6 +1217,34 @@ async def test_a_request_claude_decides_itself_stays_quiet(dash, tmp_path, monke
     assert (await (await hook).json())["hookSpecificOutput"]["decision"]["behavior"] == "allow"
 
 
+async def test_notes_are_kept_and_stay_with_the_pane(dash, tmp_path):
+    pane = {**dash.reporter, "X-Dash-Tmux": "%1:0:5.0:node", "X-Dash-Socket": "/s"}
+    event = {"session_id": SID, "cwd": str(tmp_path), "hook_event_name": "UserPromptSubmit", "prompt": "go"}
+    await dash.client.post("/api/event", json=event, headers=pane)
+    save = lambda text, run: dash.client.post("/api/notes", headers=dash.owner, json={"text": text, "run": run})
+    assert (await save("  rerun with no cap\nkeep the deletion cap ", SID)).status == 200
+    assert (await save("for every run", "")).status == 200 and (await save("orphan", "no-such-run")).status == 200
+    assert (await save("   ", SID)).status == 409
+    shown = lambda: [(n["text"], n["run"]) for n in dash.runs.notes_view()]
+    assert shown() == [("orphan", ""), ("for every run", ""), ("rerun with no cap\nkeep the deletion cap", SID)]
+    # A new session in the same pane keeps the run's notes.
+    await dash.client.post("/api/event", json={**event, "hook_event_name": "Stop"}, headers=pane)
+    other = "22222222-2222-2222-2222-222222222222"
+    await dash.client.post("/api/event", json={**event, "session_id": other}, headers=pane)
+    assert shown()[-1][1] == other
+    # A run that is removed leaves its notes behind, for all runs.
+    del dash.runs.runs[other]
+    assert shown()[-1] == ("rerun with no cap\nkeep the deletion cap", "")
+    # They are saved with the rest, and one can be deleted.
+    dash.unsaved = True
+    dash.save()
+    assert len(json.loads(config.STATE.read_text())["notes"]) == 3
+    gone = dash.runs.notes[0]["id"]
+    assert (await dash.client.delete(f"/api/notes/{gone}", headers=dash.owner)).status == 200
+    assert len(dash.runs.notes) == 2
+    assert (await dash.client.post("/api/notes", json={"text": "x"})).status == 401
+
+
 async def test_a_typed_reply_shows_at_once(dash, tmp_path, monkeypatch):
     monkeypatch.setattr(tmux, "claude_is_in_pane", lambda where, pid: asyncio.sleep(0, True))
     monkeypatch.setattr(tmux, "type_into", lambda where, text: asyncio.sleep(0, True))

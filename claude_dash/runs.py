@@ -86,6 +86,8 @@ class Runs:
     def __init__(self, cfg: dict):
         self.cfg = cfg
         self.muted: set[str] = set()
+        # What you wrote down to keep or to send later: {"id", "run", "text", "at"}. "run" is "" for all runs.
+        self.notes: list[dict] = []
         self.runs: dict[str, dict] = {}
 
     # ---- saving -----------------------------------------------------------
@@ -247,6 +249,9 @@ class Runs:
                     and (other["tmux"] or {}).get("pane_id") == pane
                     and other["status"] not in ("running", "needs_you")):
                 run["label"] = run["label"] or other["label"]  # your name stays with the pane
+                for note in self.notes:                         # and so do your notes
+                    if note["run"] == other["id"]:
+                        note["run"] = run["id"]
                 del self.runs[other["id"]]
 
     def _on_sessionstart(self, run, e):
@@ -468,6 +473,11 @@ class Runs:
                     due.append((run, run["alert"]["kind"]))
                 run["alert"] = None
         return due
+
+    def notes_view(self) -> list[dict]:
+        """Newest first. A note whose run is no longer listed is kept, for all runs."""
+        return sorted(({**note, "run": note["run"] if note["run"] in self.runs else ""} for note in self.notes),
+                      key=lambda note: -note["at"])
 
     def view(self) -> list[dict]:
         """What the page is sent. Runs without a prompt yet are left out."""

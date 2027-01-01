@@ -91,6 +91,7 @@
           <label class="switch" id="ultrarow" title="Claude plans the work and hands it to many agents. This uses much more of your plan."><input type="checkbox" id="ultra" role="switch"><i></i>Ultracode</label>
           <label class="switch" id="fastrow" title="Codex answers faster and uses more of your plan. It also becomes Codex's default."><input type="checkbox" id="fast" role="switch"><i></i>Fast</label>
           <span id="hint" class="dim"></span>
+          <button type="button" id="notesbtn" class="quiet" title="Notes and commands you saved for later"></button>
         </div>
       </form>
     </aside>
@@ -103,6 +104,21 @@
         <div id="folderjobs"></div>
         <div id="foldernotes"></div>
       </div>
+    </aside>
+    <aside id="notes" aria-label="Notes" hidden>
+      <div class="bar">
+        <h3>Notes</h3>
+        <button id="notesclose" class="quiet">Close</button>
+      </div>
+      <label class="dim"><input id="notesall" type="checkbox"> All runs</label>
+      <div id="noteslist"></div>
+      <form id="notesnew">
+        <textarea id="notestext" rows="3" aria-label="New note" placeholder="A note, or a command to send later"></textarea>
+        <div class="bar">
+          <button class="quiet" id="notessave">Save note</button>
+          <button type="button" class="quiet" id="notesfrombox" title="Move what you have typed in the reply box into notes">Save the reply box</button>
+        </div>
+      </form>
     </aside>
     <aside id="history" aria-label="Your messages" hidden>
       <div class="bar">

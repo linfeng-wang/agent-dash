@@ -211,6 +211,25 @@ main { display: flex; min-width: 0; min-height: 0; }
 .job .watch { grid-column: 1 / -1; min-height: 0; padding: 0; background: none; color: var(--dim); font-size: 13px; text-align: left;
   overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .job .watch:hover { color: var(--ink); }
+/* Notes and commands kept for later, in a panel on the right. */
+#notesbtn { flex: none; margin-left: auto; min-height: 0; padding: 2px 0; font-size: 14px; white-space: nowrap; }
+#notesbtn.has { color: var(--ink); font-weight: 600; }
+#notes { flex: none; display: flex; flex-direction: column; gap: 10px; width: 340px; min-height: 0; padding: 26px 20px 18px;
+  border-left: 1px solid var(--line); }
+#notes[hidden] { display: none; }
+#notes .bar { align-items: baseline; justify-content: space-between; gap: 12px; }
+#notes h3 { font-size: 15px; }
+#noteslist { flex: 1; min-height: 0; overflow-y: auto; }
+#noteslist article { margin-bottom: 8px; padding: 9px 12px; border-radius: 10px; background: var(--soft); }
+#noteslist .said { margin: 0 0 6px; font-size: 14px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+#noteslist .bar { justify-content: flex-start; gap: 14px; }
+#noteslist .bar button { min-height: 0; padding: 0; font-size: 13px; }
+#noteslist .bar .use { color: var(--ink); font-weight: 600; }
+#noteslist .meta { margin-left: auto; color: var(--dim); font-size: 12px; white-space: nowrap; }
+#notesnew textarea { display: block; width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg);
+  font: inherit; font-size: 14px; resize: vertical; }
+#notesnew .bar { margin-top: 8px; justify-content: flex-start; gap: 16px; }
+#notesnew .bar button { min-height: 0; padding: 0; font-size: 14px; }
 /* Everything you have sent, in a panel on the right, to put back into the reply box. */
 #history { flex: none; display: flex; flex-direction: column; gap: 10px; width: 320px; min-height: 0; padding: 26px 20px 0;
   border-left: 1px solid var(--line); }
@@ -456,6 +475,7 @@ dialog .bar { justify-content: flex-end; margin-top: 18px; }
   #panel { position: fixed; inset: 0; z-index: 6; background: var(--bg); padding-top: env(safe-area-inset-top); }
   #panel .top { padding: 16px 18px 10px; }
   #folder { position: fixed; inset: 0; z-index: 8; width: auto; padding: max(18px, env(safe-area-inset-top)) 18px 0; background: var(--bg); border: 0; }
+  #notes { position: fixed; inset: 0; z-index: 8; width: auto; padding: max(18px, env(safe-area-inset-top)) 18px max(18px, env(safe-area-inset-bottom)); background: var(--bg); border: 0; }
   #history { position: fixed; inset: 0; z-index: 8; width: auto; padding: max(18px, env(safe-area-inset-top)) 18px 0; background: var(--bg); border: 0; }
   #panel .top .bar { flex-wrap: wrap; gap: 4px 18px; }
   #panel .top .grow { flex: 1 0 100%; }
