@@ -113,7 +113,8 @@
       <label class="dim"><input id="notesall" type="checkbox"> All runs</label>
       <div id="noteslist"></div>
       <form id="notesnew">
-        <textarea id="notestext" rows="3" aria-label="New note" placeholder="A note, or a command to send later"></textarea>
+        <div id="notesgrip" title="Drag to make the box taller or shorter" role="separator" aria-orientation="horizontal"></div>
+        <textarea id="notestext" rows="6" aria-label="New note" placeholder="A note, or a command to send later. Enter saves."></textarea>
         <div class="bar">
           <button class="quiet" id="notessave">Save note</button>
           <button type="button" class="quiet" id="notesfrombox" title="Move what you have typed in the reply box into notes">Save the reply box</button>

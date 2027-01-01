@@ -227,7 +227,11 @@ main { display: flex; min-width: 0; min-height: 0; }
 #noteslist .bar .use { color: var(--ink); font-weight: 600; }
 #noteslist .meta { margin-left: auto; color: var(--dim); font-size: 12px; white-space: nowrap; }
 #notesnew textarea { display: block; width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg);
-  font: inherit; font-size: 14px; resize: vertical; }
+  font: inherit; font-size: 14px; line-height: 1.45; resize: none; height: 168px; min-height: 64px; max-height: 70vh; }
+/* The top edge of the box is a handle: pull it up for more room. */
+#notesgrip { height: 14px; margin-bottom: 2px; cursor: ns-resize; touch-action: none; display: flex; align-items: center; justify-content: center; }
+#notesgrip::before { content: ""; width: 44px; height: 4px; border-radius: 2px; background: var(--track); }
+#notesgrip:hover::before, #notesgrip.held::before { background: var(--rest); }
 #notesnew .bar { margin-top: 8px; justify-content: flex-start; gap: 16px; }
 #notesnew .bar button { min-height: 0; padding: 0; font-size: 14px; }
 /* Everything you have sent, in a panel on the right, to put back into the reply box. */

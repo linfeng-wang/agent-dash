@@ -811,6 +811,35 @@ function drawNotes() {
 }
 // With "All runs" ticked a new note is for all runs; otherwise it belongs to the run you have open.
 const saveNote = (text) => api("/api/notes", { text, run: $("notesall").checked ? "" : selected || "" });
+// The note box: taller by default, grows as you type, and its top edge drags. Your height is remembered.
+const noteBox = $("notestext");
+const noteHeight = (px) => Math.round(Math.max(64, Math.min(px, innerHeight * 0.7)));
+if (prefs.get("notesheight", 0)) noteBox.style.height = `${noteHeight(prefs.get("notesheight", 0))}px`;
+noteBox.addEventListener("input", () => {
+  if (noteBox.scrollHeight > noteBox.clientHeight) noteBox.style.height = `${noteHeight(noteBox.scrollHeight + 4)}px`;
+});
+// As in the reply box: Enter saves and Shift+Enter adds a line. On a phone, Enter adds a line.
+noteBox.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !matchMedia("(pointer: coarse)").matches) {
+    e.preventDefault();
+    if (noteBox.value.trim()) $("notesnew").requestSubmit();
+  }
+});
+$("notesgrip").addEventListener("pointerdown", (down) => {
+  const grip = $("notesgrip"), from = noteBox.getBoundingClientRect().height;
+  try { grip.setPointerCapture(down.pointerId); } catch { /* the drag still works while the pointer is on the handle */ }
+  grip.classList.add("held");
+  const move = (e) => { noteBox.style.height = `${noteHeight(from + down.clientY - e.clientY)}px`; };
+  const up = () => {
+    grip.classList.remove("held");
+    grip.removeEventListener("pointermove", move);
+    prefs.set("notesheight", Math.round(noteBox.getBoundingClientRect().height));
+  };
+  grip.addEventListener("pointermove", move);
+  grip.addEventListener("pointerup", up, { once: true });
+  grip.addEventListener("pointercancel", up, { once: true });
+});
+
 $("notesbtn").onclick = () => {
   $("notes").hidden = !$("notes").hidden;
   if (!$("notes").hidden) $("history").hidden = true;   // one side panel at a time
@@ -821,7 +850,10 @@ $("notesall").addEventListener("change", drawNotes);
 $("notesnew").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!$("notestext").value.trim()) return toast("Type a note first");
-  if (await saveNote($("notestext").value)) $("notestext").value = "";
+  if (await saveNote(noteBox.value)) {
+    noteBox.value = "";
+    noteBox.style.height = prefs.get("notesheight", 0) ? `${noteHeight(prefs.get("notesheight", 0))}px` : "";   // back to your size
+  }
 });
 $("notesfrombox").onclick = async () => {
   const box = $("text");

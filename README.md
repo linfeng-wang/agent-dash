@@ -337,7 +337,8 @@ type `/hooks` in Codex once and approve the new hooks; Codex ignores them until 
   later. **Use** puts a note into the reply box; nothing is ever sent by itself. **Save the reply
   box** parks what you have typed. Notes belong to the run you have open, or to all runs when
   **All runs** is ticked. The dashboard keeps them, so your phone and your laptop show the same
-  notes, and a run's notes stay with its tmux pane. Notes of a removed run move to all runs.
+  notes, and a run's notes stay with its tmux pane. Enter saves a note and Shift+Enter adds a line (on a phone, Enter adds a line). The box grows as you type;
+  drag its top edge to make it taller or shorter, and it keeps that height. Notes of a removed run move to all runs.
 - **Up key:** in an empty reply box, Up brings back the last message you sent in that run. Up again
   goes further back and Down comes forward, as in a terminal.
 - **K8s jobs:** the same panel, then headed "K8s jobs", lists first the jobs in clusters you name in
